@@ -28,6 +28,7 @@ Window {
         case "tvshows": return "Series"
         case "boxsets": return "BoxSet"
         case "musicvideos": return "MusicVideo"
+        case "music": return "MusicAlbum"
         default: return ""
         }
     }
@@ -39,6 +40,7 @@ Window {
         case "movies": return "Movie"
         case "tvshows": return "Episode"
         case "musicvideos": return "MusicVideo"
+        case "music": return "MusicAlbum"
         default: return "Movie,Episode,Video,MusicVideo"
         }
     }
@@ -72,6 +74,23 @@ Window {
                 context: Object.assign({}, context, { viewKey: "" })
             })
             return
+        case "MusicArtist":
+            openList(item.name, {
+                mode: "items", artistId: item.id, includeTypes: "MusicAlbum", recursive: true,
+                sortBy: "ProductionYear", descending: true
+            }, Object.assign({}, context, { collectionType: "music", artistId: item.id, viewKey: "artist" }))
+            return
+        case "MusicAlbum":
+            openList(item.name, {
+                mode: "items", parentId: item.id, includeTypes: "Audio", recursive: true,
+                sortBy: "ParentIndexNumber,IndexNumber,SortName"
+            }, Object.assign({}, context, { collectionType: "music", album: item, viewKey: "album", fixedSort: true }))
+            return
+        case "Playlist":
+            openList(item.name, { mode: "playlist", parentId: item.id },
+                     Object.assign({}, context, { playlist: item, viewKey: "playlist", fixedSort: true }))
+            return
+        case "MusicGenre":
         case "Genre":
             openList(item.name, {
                 mode: "items", parentId: context.libraryId || "", genreId: item.id,
@@ -93,12 +112,66 @@ Window {
     }
 
     function play(item, fromStart) {
+        if (item.mediaType === "Audio") {
+            playMusic(item, false)
+            return
+        }
+        stopMusic()
         retireBackgroundPlayer()
         stack.push(playerPage, { itemId: item.id, fromStart: fromStart === true })
     }
 
+    // Music has a player of its own that outlives the page stack: Back on it
+    // leaves it playing, and Now playing (on the home menu, or in a list's
+    // view options) brings it back. It is only ever on top of the stack, or
+    // off it.
+    property var musicPlayer: null
+    readonly property bool musicActive: musicPlayer !== null && musicPlayer.active
+
+    function ensureMusicPlayer() {
+        if (musicPlayer === null) {
+            retireBackgroundPlayer()
+            musicPlayer = playerPage.createObject(root, { music: true, visible: false })
+        }
+        return musicPlayer
+    }
+
+    function showMusicPlayer() {
+        if (musicPlayer !== null && stack.currentItem !== musicPlayer) stack.push(musicPlayer)
+    }
+
+    // Songs from a request ({path, query}, as ItemListModel.trackRequest
+    // gives), starting with startId.
+    function playTracks(request, startId, shuffle) {
+        ensureMusicPlayer().playback.playRequest(request, startId || "", shuffle === true)
+        showMusicPlayer()
+    }
+
+    // The songs of a song, album, artist, playlist, genre or music library.
+    function playMusic(item, shuffle) {
+        ensureMusicPlayer().playback.playMusic(item, shuffle === true)
+        showMusicPlayer()
+    }
+
+    // Adds to what is playing: next, or at the end.
+    function queueMusic(item, next) {
+        if (musicActive) musicPlayer.playback.enqueueMusic(item, next)
+        else playMusic(item, false)
+    }
+
+    // Before a video plays, or once the music has ended.
+    function stopMusic() {
+        if (musicPlayer === null) return
+        const player = musicPlayer
+        musicPlayer = null
+        if (stack.currentItem === player) stack.pop()
+        if (player.active) player.playback.stop()
+        Qt.callLater(() => player.destroy())
+    }
+
     // A show's episodes in random order, or one season's.
     function playShuffled(seriesId, seasonId) {
+        stopMusic()
         retireBackgroundPlayer()
         stack.push(playerPage, { shuffleSeriesId: seriesId, shuffleSeasonId: seasonId || "" })
     }
@@ -145,6 +218,7 @@ Window {
     function openLiveTv() {
         const top = stack.currentItem
         if (top && top.objectName === "livetv") return
+        stopMusic()
         retireBackgroundPlayer()
         stack.push(liveTvPage)
     }
@@ -155,6 +229,10 @@ Window {
     function goHome() {
         if (Session.state !== Session.SignedIn || !Session.librariesChosen) return
         const top = stack.currentItem
+        if (top && top === musicPlayer) {
+            stack.pop(null)
+            return
+        }
         if (top && top.objectName === "player" && top.active) {
             top.backgrounded = true
             stack.push(homePage, { player: top })
@@ -180,11 +258,37 @@ Window {
         if (background) background.retire()
     }
 
+    // Music items: albums, artists, playlists, songs, genres.
+    function isMusic(item) {
+        return item.mediaType === "Audio" || ["MusicAlbum", "MusicArtist", "MusicGenre", "Playlist"].indexOf(item.type) >= 0
+    }
+
     // The context menu for an item (Menu key, or OK held).
     function itemMenu(item, model, context) {
         const options = []
         const actions = []
         function add(title, action) { options.push({ title: title }); actions.push(action) }
+        if (isMusic(item)) {
+            const musicItem = Object.assign({ libraryId: (context || {}).libraryId || "" }, item)
+            // A song in a list plays the list from there.
+            const request = item.mediaType === "Audio" && model ? model.trackRequest() : null
+            add(qsTr("Play"), () => request && request.path ? playTracks(request, item.id, false) : playMusic(musicItem, false))
+            if (item.mediaType !== "Audio") add(qsTr("Shuffle"), () => playMusic(musicItem, true))
+            if (musicActive) {
+                add(qsTr("Play next"), () => queueMusic(musicItem, true))
+                add(qsTr("Add to queue"), () => queueMusic(musicItem, false))
+            }
+            if (item.type !== "MusicAlbum" && item.albumId) {
+                add(qsTr("Go to album"), () => openItem({ type: "MusicAlbum", id: item.albumId, name: item.album }, context))
+            }
+            if (item.artistId) {
+                add(qsTr("Go to artist"), () => openItem({ type: "MusicArtist", id: item.artistId,
+                                                          name: item.albumArtist || item.artists }, context))
+            }
+            if (item.type !== "MusicGenre") add(qsTr("Information"), () => openInfo(item, context))
+            menu.open(item.name, options, (index) => actions[index]())
+            return
+        }
         if (item.playable) {
             add(item.status === "inProgress" ? qsTr("Resume from %1").arg(item.resumeText) : qsTr("Play"),
                 () => play(item, false))
@@ -221,7 +325,9 @@ Window {
     function player() {
         const top = stack.currentItem
         if (top && top.objectName === "player" && !top.retired) return top
-        return backgroundPlayer()
+        const background = backgroundPlayer()
+        if (background) return background
+        return musicActive ? musicPlayer : null
     }
 
     Connections {
@@ -230,9 +336,21 @@ Window {
         function onAccountSwitched() { window.resetFlow() }
 
         // "Play On" from another Jellyfin client.
-        function onRemotePlay(itemIds, startSeconds, startIndex, command) {
+        function onRemotePlay(itemIds, startSeconds, startIndex, command, mediaType) {
             if (itemIds.length === 0 || !Session.librariesChosen) return
             const index = Math.max(0, Math.min(itemIds.length - 1, startIndex))
+            if (mediaType === "Audio") {
+                if (window.musicActive && (command === "PlayNext" || command === "PlayLast")) {
+                    window.musicPlayer.playback.enqueueIds(itemIds, command === "PlayNext")
+                } else {
+                    window.ensureMusicPlayer().playback.playIds(itemIds, index, startSeconds > 0 ? startSeconds : -1)
+                    window.showMusicPlayer()
+                }
+                window.raise()
+                window.requestActivate()
+                return
+            }
+            if (command !== "PlayNext" && command !== "PlayLast") window.stopMusic()
             const current = window.player()
             if (current) {
                 // Play Now brings a background player back to the front.
@@ -262,6 +380,11 @@ Window {
             } else if (name === "SetAudioStreamIndex" || name === "SetSubtitleStreamIndex") {
                 const current = window.player()
                 if (current) current.remoteTrack(name, Number(args.Index))
+            } else if (name === "SetRepeatMode" || name === "SetShuffleQueue") {
+                const current = window.player()
+                if (!current) return
+                if (name === "SetRepeatMode") current.playback.repeatMode = args.RepeatMode || "RepeatNone"
+                else current.playback.queueShuffled = args.ShuffleMode === "Shuffle"
             }
         }
         function onLibrariesChanged() {
@@ -349,9 +472,11 @@ Window {
             }
         }
 
-        // Keys no page took.
+        // Keys no page took. Media keys reach the music playing behind.
         Keys.onPressed: (event) => {
-            if (event.key === Qt.Key_Back) {
+            if (window.musicActive && window.musicMediaKey(event.key)) {
+                event.accepted = true
+            } else if (event.key === Qt.Key_Back) {
                 if (stack.depth > 1) stack.pop()
                 event.accepted = true
             } else if (event.key === Qt.Key_HomePage) {
@@ -361,6 +486,95 @@ Window {
                        && Session.librariesChosen && window.liveTvAvailable()) {
                 window.openLiveTv()
                 event.accepted = true
+            }
+        }
+    }
+
+    // Media keys for the music player while it is off screen.
+    function musicMediaKey(key) {
+        const playback = musicPlayer.playback
+        switch (key) {
+        case Qt.Key_MediaTogglePlayPause: playback.togglePause(); return true
+        case Qt.Key_MediaPlay: playback.setPaused(false); return true
+        case Qt.Key_MediaPause: playback.setPaused(true); return true
+        case Qt.Key_MediaStop: stopMusic(); return true
+        case Qt.Key_MediaNext: playback.playNext(); return true
+        case Qt.Key_MediaPrevious: playback.playPrevious(); return true
+        }
+        return false
+    }
+
+    // What the music player plays, while it is off screen.
+    Rectangle {
+        id: nowPlayingBar
+        parent: root
+        z: 150
+        // On the browsing pages only; elsewhere it would cover the page.
+        readonly property bool shown: window.musicActive && stack.currentItem !== null
+                                      && ["home", "library", "info"].indexOf(stack.currentItem.objectName) >= 0
+        readonly property var playback: window.musicPlayer ? window.musicPlayer.playback : null
+        visible: shown
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Theme.px(30)
+        width: Theme.px(560)
+        height: Theme.px(110)
+        radius: Theme.px(10)
+        color: Theme.blade
+        border.color: Theme.bladeEdge
+        border.width: Theme.px(1)
+        Image {
+            id: barCover
+            x: Theme.px(10)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.px(90)
+            height: Theme.px(90)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            sourceSize.height: Theme.px(90)
+            source: nowPlayingBar.shown ? nowPlayingBar.playback.item.poster || "" : ""
+        }
+        Column {
+            anchors.left: barCover.right
+            anchors.leftMargin: Theme.px(16)
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.px(16)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.px(2)
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: nowPlayingBar.shown ? (nowPlayingBar.playback.paused ? "❚❚  " : "♪  ") + nowPlayingBar.playback.title : ""
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.bodyFont
+                font.bold: true
+                color: Theme.text
+            }
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: nowPlayingBar.shown ? nowPlayingBar.playback.subtitle : ""
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.smallFont
+                color: Theme.dim
+            }
+            Item {
+                width: parent.width
+                height: Theme.px(14)
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    height: Theme.px(4)
+                    radius: height / 2
+                    color: "#40ffffff"
+                    Rectangle {
+                        height: parent.height
+                        radius: height / 2
+                        color: Theme.highlight
+                        width: nowPlayingBar.shown && nowPlayingBar.playback.duration > 0
+                               ? parent.width * Math.min(1, nowPlayingBar.playback.position / nowPlayingBar.playback.duration) : 0
+                    }
+                }
             }
         }
     }

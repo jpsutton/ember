@@ -7,6 +7,7 @@ import Ember
 // that slides in on Left.
 FocusScope {
     id: page
+    objectName: "home"
 
     property var app
     // The player this page covers (Home during playback), still playing;
@@ -16,11 +17,37 @@ FocusScope {
 
     readonly property var menuItems: {
         const items = Session.shownLibraries.map(l => ({ title: l.name, kind: "library", library: l }))
+        // Music playing behind: a way back to it, after the libraries (so
+        // the libraries keep their places).
+        if (page.app.musicActive) items.push({ title: qsTr("Now playing"), kind: "nowplaying" })
         items.push({ title: qsTr("Search"), kind: "search" })
         items.push({ title: qsTr("Settings"), kind: "settings" })
         return items
     }
     readonly property var focused: menuItems[menu.currentIndex] || ({})
+
+    // The menu keeps its place when Now playing comes or goes: a new model
+    // puts the highlight back on the first row, so remember the focused
+    // entry and go back to it.
+    property string focusedKey: ""
+    property int focusedIndex: 0
+    property int knownCount: 0
+    function entryKey(entry) { return entry ? (entry.kind === "library" ? entry.library.id : entry.kind) : "" }
+    onMenuItemsChanged: Qt.callLater(() => {
+        const index = page.menuItems.findIndex(e => page.entryKey(e) === page.focusedKey)
+        // Gone (Now playing itself): the row that took its place.
+        menu.currentIndex = index >= 0 ? index : Math.min(page.focusedIndex, page.menuItems.length - 1)
+        page.knownCount = page.menuItems.length
+    })
+    Component.onCompleted: knownCount = menuItems.length
+    Connections {
+        target: menu
+        function onCurrentIndexChanged() {
+            if (page.menuItems.length !== page.knownCount) return
+            page.focusedKey = page.entryKey(page.menuItems[menu.currentIndex])
+            page.focusedIndex = menu.currentIndex
+        }
+    }
 
     // Submenu entries for a library, by its type.
     function submenuFor(library) {
@@ -58,6 +85,23 @@ FocusScope {
             add(qsTr("Unwatched shows"), Object.assign({}, all, { hideWatched: true }), { viewKey: library.id + "-unwatched" })
             add(qsTr("Genres"), { mode: "genres", parentId: library.id, includeTypes: "Series" }, { viewKey: "", fixedSort: true })
             add(qsTr("Years"), { mode: "years", parentId: library.id, includeTypes: "Series" }, { viewKey: "", fixedSort: true })
+        } else if (library.collectionType === "music") {
+            const songs = { mode: "items", parentId: library.id, includeTypes: "Audio", recursive: true }
+            add(qsTr("Albums"), all)
+            add(qsTr("Artists"), { mode: "artists", parentId: library.id }, { viewKey: library.id + "-artists" })
+            add(qsTr("Songs"), songs, { viewKey: library.id + "-songs" })
+            add(qsTr("Recently added"), Object.assign({}, all, { sortBy: "DateCreated", descending: true }),
+                { viewKey: library.id + "-recent", fixedSort: true, listTitle: library.name + " · " + qsTr("Recently added") })
+            add(qsTr("Recently played"), Object.assign({}, songs, { filters: "IsPlayed", sortBy: "DatePlayed", descending: true }),
+                { viewKey: "", fixedSort: true, listTitle: library.name + " · " + qsTr("Recently played") })
+            add(qsTr("Most played"), Object.assign({}, songs, { filters: "IsPlayed", sortBy: "PlayCount", descending: true }),
+                { viewKey: "", fixedSort: true, listTitle: library.name + " · " + qsTr("Most played") })
+            add(qsTr("Favourites"), Object.assign({}, songs, { filters: "IsFavorite" }), { viewKey: library.id + "-favourites" })
+            add(qsTr("Genres"), { mode: "musicgenres", parentId: library.id }, { viewKey: "", fixedSort: true })
+            add(qsTr("Years"), { mode: "years", parentId: library.id, includeTypes: "MusicAlbum" }, { viewKey: "", fixedSort: true })
+            add(qsTr("Playlists"), { mode: "items", includeTypes: "Playlist", mediaTypes: "Audio", recursive: true },
+                { viewKey: "playlists" })
+            entries.push({ title: qsTr("Shuffle all"), action: () => page.app.playMusic(library, true) })
         } else {
             add(qsTr("Browse"), all)
             // A collection library's films aren't its descendants.
@@ -68,7 +112,8 @@ FocusScope {
     }
 
     function activate(entry) {
-        if (entry.kind === "library" && entry.library.collectionType === "livetv") page.app.openLiveTv()
+        if (entry.kind === "nowplaying") page.app.showMusicPlayer()
+        else if (entry.kind === "library" && entry.library.collectionType === "livetv") page.app.openLiveTv()
         else if (entry.kind === "library") page.app.openLibrary(entry.library)
         else if (entry.kind === "search") page.app.stack.push(page.app.searchPageComponent)
         else if (entry.kind === "settings") page.app.stack.push(page.app.settingsPageComponent)

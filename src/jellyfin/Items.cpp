@@ -32,6 +32,12 @@ QString VideoResolution(int width, int height) {
 
 QString Str(const QJsonObject& o, const char* key) { return o.value(QLatin1String(key)).toString(); }
 
+// Music has no watched state worth showing: a song is played over and over.
+bool IsMusicType(const QString& type) {
+  return type == QLatin1String("Audio") || type == QLatin1String("MusicAlbum") || type == QLatin1String("MusicArtist") ||
+         type == QLatin1String("MusicGenre");
+}
+
 // A badge for the details pane: |tag| (or |icon|) on a solid block, then
 // |value| in an outlined one. Either half may be empty.
 QVariantMap Badge(const QString& tag, const QString& icon, const QString& value) {
@@ -165,6 +171,13 @@ QVariantList MediaBadges(const QJsonObject& item, const QString& subtitle_langua
         ChannelLayout(audio.value(QStringLiteral("Channels")).toInt(), Str(audio, "ChannelLayout"));
     if (!layout.isEmpty()) badges.append(Badge({}, QStringLiteral("channels"), layout));
   }
+  // A song's resolution: bit depth and sample rate, for lossless files.
+  if (video.isEmpty() && !audio.isEmpty()) {
+    const int bits = audio.value(QStringLiteral("BitDepth")).toInt();
+    const int rate = audio.value(QStringLiteral("SampleRate")).toInt();
+    if (bits > 0) badges.append(Badge(QStringLiteral("BIT"), {}, QString::number(bits)));
+    if (rate > 0) badges.append(Badge(QStringLiteral("KHZ"), {}, QString::number(rate / 1000.0, 'g', 4)));
+  }
   if (subtitles) badges.append(Badge(QStringLiteral("CC"), {}, {}));
   return badges;
 }
@@ -211,8 +224,16 @@ QVariantList InfoBadges(const QJsonObject& item) {
   } else if (type == QLatin1String("Season")) {
     const int episodes = item.value(QStringLiteral("ChildCount")).toInt();
     if (episodes > 0) badges.append(Badge(QStringLiteral("EPISODES"), {}, QString::number(episodes)));
+  } else if (type == QLatin1String("MusicAlbum") || type == QLatin1String("Playlist")) {
+    const int tracks = item.value(QStringLiteral("ChildCount")).toInt();
+    if (tracks > 0) badges.append(Badge(QStringLiteral("TRACKS"), {}, QString::number(tracks)));
+  } else if (type == QLatin1String("MusicArtist")) {
+    const int albums = item.value(QStringLiteral("AlbumCount")).toInt();
+    if (albums > 0) badges.append(Badge(QStringLiteral("ALBUMS"), {}, QString::number(albums)));
   }
-  if (user.value(QStringLiteral("Played")).toBool()) {
+  if (IsMusicType(type) || type == QLatin1String("Playlist")) {
+    // Neither watched nor unwatched.
+  } else if (user.value(QStringLiteral("Played")).toBool()) {
     badges.append(Badge(QStringLiteral("WATCHED"), QStringLiteral("check"), {}));
   } else if (unplayed > 0 && (type == QLatin1String("Series") || type == QLatin1String("Season"))) {
     badges.append(Badge(QStringLiteral("UNWATCHED"), {}, QString::number(unplayed)));
@@ -265,7 +286,9 @@ bool IsPlayable(const QJsonObject& item) {
   const QString type = item.value(QStringLiteral("Type")).toString();
   return type == QLatin1String("Movie") || type == QLatin1String("Episode") || type == QLatin1String("Video") ||
          type == QLatin1String("MusicVideo") || type == QLatin1String("Trailer") || type == QLatin1String("TvChannel") ||
-         item.value(QStringLiteral("MediaType")).toString() == QLatin1String("Video");
+         type == QLatin1String("Audio") || type == QLatin1String("AudioBook") ||
+         item.value(QStringLiteral("MediaType")).toString() == QLatin1String("Video") ||
+         item.value(QStringLiteral("MediaType")).toString() == QLatin1String("Audio");
 }
 
 QDateTime AiredDate(const QJsonObject& item) {
@@ -306,6 +329,11 @@ QVariantMap ItemToVariant(const QJsonObject& item, const ApiClient* api) {
   const qint64 runtime = item.value(QStringLiteral("RunTimeTicks")).toInteger();
   m[QStringLiteral("runtimeTicks")] = runtime;
   m[QStringLiteral("runtimeText")] = FormatRuntime(runtime);
+  if (type == QLatin1String("Audio") && runtime > 0) {
+    // A song's length as on a CD player: 3:07.
+    const qint64 seconds = (runtime / kTicksPerMillisecond + 500) / 1000;
+    m[QStringLiteral("runtimeText")] = QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
+  }
   m[QStringLiteral("genres")] = Names(item.value(QStringLiteral("Genres")).toArray()).join(QStringLiteral(" / "));
   m[QStringLiteral("studios")] = Names(item.value(QStringLiteral("Studios")).toArray()).join(QStringLiteral(", "));
   m[QStringLiteral("seriesId")] = item.value(QStringLiteral("SeriesId")).toString();
@@ -333,6 +361,22 @@ QVariantMap ItemToVariant(const QJsonObject& item, const ApiClient* api) {
   m[QStringLiteral("startEpoch")] = starts.isValid() ? QVariant(starts.toSecsSinceEpoch()) : QVariant();
   m[QStringLiteral("endEpoch")] = ends.isValid() ? QVariant(ends.toSecsSinceEpoch()) : QVariant();
   m[QStringLiteral("episodeTitle")] = item.value(QStringLiteral("EpisodeTitle")).toString();
+  // Music: the song's album and artists, an album's artist.
+  m[QStringLiteral("mediaType")] = item.value(QStringLiteral("MediaType")).toString();
+  m[QStringLiteral("album")] = item.value(QStringLiteral("Album")).toString();
+  m[QStringLiteral("albumId")] = item.value(QStringLiteral("AlbumId")).toString();
+  m[QStringLiteral("albumArtist")] = item.value(QStringLiteral("AlbumArtist")).toString();
+  QStringList artists;
+  for (const QJsonValue& value : item.value(QStringLiteral("Artists")).toArray()) artists.append(value.toString());
+  if (artists.isEmpty() && !Str(item, "AlbumArtist").isEmpty()) artists.append(Str(item, "AlbumArtist"));
+  m[QStringLiteral("artists")] = artists.join(QStringLiteral(", "));
+  // The artist to go to from a song or an album: the album artist first.
+  QString artist_id;
+  for (const char* key : {"AlbumArtists", "ArtistItems"}) {
+    const QJsonArray list = item.value(QLatin1String(key)).toArray();
+    if (artist_id.isEmpty() && !list.isEmpty()) artist_id = list.first().toObject().value(QStringLiteral("Id")).toString();
+  }
+  m[QStringLiteral("artistId")] = artist_id;
   m[QStringLiteral("childCount")] = item.value(QStringLiteral("ChildCount")).toInt();
   m[QStringLiteral("recursiveCount")] = item.value(QStringLiteral("RecursiveItemCount")).toInt();
 
@@ -348,7 +392,7 @@ QVariantMap ItemToVariant(const QJsonObject& item, const ApiClient* api) {
   m[QStringLiteral("isFavorite")] = user.value(QStringLiteral("IsFavorite")).toBool();
   QString status;
   // A channel is never "watched".
-  if (IsPlayable(item) && type != QLatin1String("TvChannel")) {
+  if (IsPlayable(item) && type != QLatin1String("TvChannel") && !IsMusicType(type)) {
     status = played ? QStringLiteral("watched") : position > 0 ? QStringLiteral("inProgress") : QStringLiteral("unwatched");
   }
   m[QStringLiteral("status")] = status;
@@ -367,6 +411,10 @@ QVariantMap ItemToVariant(const QJsonObject& item, const ApiClient* api) {
     if (poster.isEmpty()) poster = m[QStringLiteral("thumb")].toString();
   } else {
     m[QStringLiteral("thumb")] = ImageUrl(api, id, QStringLiteral("Thumb"), tags.value(QStringLiteral("Thumb")).toString(), 800, 0);
+    if (poster.isEmpty() && !Str(item, "AlbumPrimaryImageTag").isEmpty()) {
+      // A song without art of its own shows its album's cover.
+      poster = ImageUrl(api, Str(item, "AlbumId"), QStringLiteral("Primary"), Str(item, "AlbumPrimaryImageTag"), 0, 600);
+    }
     if (poster.isEmpty() && type == QLatin1String("Season")) {
       poster = ImageUrl(api, item.value(QStringLiteral("SeriesId")).toString(), QStringLiteral("Primary"),
                         item.value(QStringLiteral("SeriesPrimaryImageTag")).toString(), 0, 600);

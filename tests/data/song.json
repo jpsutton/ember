@@ -1,0 +1,93 @@
+{
+ "Name": "Dawn",
+ "ServerId": "6c0898f9e2144e759dcbb04ff23db4ac",
+ "Id": "870d72711e4a06694456d733b4aed97a",
+ "DateCreated": "2026-11-30T12:31:04.4369672Z",
+ "HasLyrics": false,
+ "Container": "flac",
+ "SortName": "0001 - 0001 - Dawn",
+ "PremiereDate": "2020-01-01T00:00:00.0000000Z",
+ "ChannelId": null,
+ "Taglines": [],
+ "Genres": [
+  "Electronic"
+ ],
+ "RunTimeTicks": 400000000,
+ "ProductionYear": 2020,
+ "IndexNumber": 1,
+ "ParentIndexNumber": 1,
+ "IsFolder": false,
+ "Type": "Audio",
+ "Studios": [],
+ "GenreItems": [
+  {
+   "Name": "Electronic",
+   "Id": "6ca4fc40460773bb0ac0cd7c74ca4807"
+  }
+ ],
+ "UserData": {
+  "PlaybackPositionTicks": 0,
+  "PlayCount": 5,
+  "IsFavorite": false,
+  "LastPlayedDate": "2026-11-30T12:49:31.080451Z",
+  "Played": true,
+  "Key": "870d7271-1e4a-0669-4456-d733b4aed97a",
+  "ItemId": "870d72711e4a06694456d733b4aed97a"
+ },
+ "Artists": [
+  "Ember Test Band"
+ ],
+ "ArtistItems": [
+  {
+   "Name": "Ember Test Band",
+   "Id": "aad4858aa16578c3d69d951b0e3c9577"
+  }
+ ],
+ "Album": "First Light",
+ "AlbumId": "16460c83a5a037f638a1c3719af306ea",
+ "AlbumPrimaryImageTag": "96a24895dbdf57d8bdb754b2d781f2bb",
+ "AlbumArtist": "Ember Test Band",
+ "AlbumArtists": [
+  {
+   "Name": "Ember Test Band",
+   "Id": "aad4858aa16578c3d69d951b0e3c9577"
+  }
+ ],
+ "MediaStreams": [
+  {
+   "Codec": "flac",
+   "TimeBase": "1/96000",
+   "VideoRange": "Unknown",
+   "VideoRangeType": "Unknown",
+   "AudioSpatialFormat": "None",
+   "LocalizedDefault": "Default",
+   "LocalizedExternal": "External",
+   "LocalizedOriginal": "Original",
+   "DisplayTitle": "FLAC - Mono",
+   "IsInterlaced": false,
+   "ChannelLayout": "mono",
+   "BitRate": 638664,
+   "BitDepth": 24,
+   "Channels": 1,
+   "SampleRate": 96000,
+   "IsDefault": false,
+   "IsForced": false,
+   "IsHearingImpaired": false,
+   "IsOriginal": false,
+   "Type": "Audio",
+   "Index": 0,
+   "IsExternal": false,
+   "IsTextSubtitleStream": false,
+   "SupportsExternalStream": false
+  }
+ ],
+ "ImageTags": {},
+ "BackdropImageTags": [],
+ "ImageBlurHashes": {
+  "Primary": {
+   "96a24895dbdf57d8bdb754b2d781f2bb": "e~K-:.$rk7*Zn9ogW-aynmW.bba{WpahW;kUjZWqWCjbnjSea}kBW-"
+  }
+ },
+ "LocationType": "FileSystem",
+ "MediaType": "Audio"
+}

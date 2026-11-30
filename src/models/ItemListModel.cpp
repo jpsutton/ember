@@ -33,7 +33,8 @@ const QList<QByteArray>& FieldNames() {
       "genres",      "studios",       "seriesId",      "seriesName",     "seasonId",       "seasonName",
       "indexNumber", "parentIndexNumber", "episodeLabel", "childCount",  "recursiveCount", "played",
       "playedPercentage", "playbackPositionTicks", "resumeText", "unplayedCount", "isFavorite", "status",
-      "poster",      "backdrop",      "logo",          "thumb",          "infoBadges",     "mediaBadges"};
+      "poster",      "backdrop",      "logo",          "thumb",          "infoBadges",     "mediaBadges",
+      "mediaType",   "album",         "albumId",       "albumArtist",    "artists",        "artistId"};
   return names;
 }
 
@@ -100,7 +101,8 @@ QHash<int, QByteArray> ItemListModel::roleNames() const {
 
 bool ItemListModel::pagedMode() const {
   return mode_ == QLatin1String("items") || mode_ == QLatin1String("resume") || mode_ == QLatin1String("nextup") ||
-         mode_ == QLatin1String("search") || mode_ == QLatin1String("aired");
+         mode_ == QLatin1String("search") || mode_ == QLatin1String("aired") || mode_ == QLatin1String("artists") ||
+         mode_ == QLatin1String("playlist");
 }
 
 bool ItemListModel::canFetchMore(const QModelIndex& parent) const {
@@ -158,6 +160,70 @@ void ItemListModel::appendRows(const QJsonArray& items) {
   emit countChanged();
 }
 
+void ItemListModel::addFilters(QUrlQuery& query) const {
+  if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
+  if (!include_types_.isEmpty()) query.addQueryItem(QStringLiteral("IncludeItemTypes"), include_types_);
+  if (!media_types_.isEmpty()) query.addQueryItem(QStringLiteral("MediaTypes"), media_types_);
+  const bool recursive = recursive_ || mode_ == QLatin1String("search") || !genre_id_.isEmpty() || year_ > 0 ||
+                         !artist_id_.isEmpty();
+  if (recursive) query.addQueryItem(QStringLiteral("Recursive"), QStringLiteral("true"));
+  if (!genre_id_.isEmpty()) query.addQueryItem(QStringLiteral("GenreIds"), genre_id_);
+  if (year_ > 0) query.addQueryItem(QStringLiteral("Years"), QString::number(year_));
+  if (!artist_id_.isEmpty()) {
+    // An artist's albums are those credited to them as album artist; their
+    // songs include the ones they appear on.
+    query.addQueryItem(include_types_ == QLatin1String("MusicAlbum") ? QStringLiteral("AlbumArtistIds")
+                                                                     : QStringLiteral("ArtistIds"),
+                       artist_id_);
+  }
+  QStringList filters;
+  if (hide_watched_) filters.append(QStringLiteral("IsUnplayed"));
+  if (!filters_.isEmpty()) filters.append(filters_);
+  if (!filters.isEmpty()) query.addQueryItem(QStringLiteral("Filters"), filters.join(QLatin1Char(',')));
+}
+
+void ItemListModel::addSort(QUrlQuery& query) const {
+  if (sort_by_.isEmpty()) return;
+  // Ties broken by name, so equal dates or ratings keep a stable order.
+  QString sort = sort_by_;
+  if (!sort.contains(QLatin1Char(',')) && sort != QLatin1String("SortName") && sort != QLatin1String("Random")) {
+    sort += QStringLiteral(",SortName");
+  }
+  query.addQueryItem(QStringLiteral("SortBy"), sort);
+  query.addQueryItem(QStringLiteral("SortOrder"), descending_ ? QStringLiteral("Descending") : QStringLiteral("Ascending"));
+}
+
+QVariantMap ItemListModel::trackRequest() const {
+  // The songs of this list, in its order: a list of songs as it is, and a
+  // list of albums (an artist's, a genre's) as their songs.
+  QUrlQuery query;
+  query.addQueryItem(QStringLiteral("userId"), Session::instance()->userId());
+  QString path;
+  if (mode_ == QLatin1String("playlist")) {
+    path = QStringLiteral("/Playlists/%1/Items").arg(parent_id_);
+  } else if (mode_ == QLatin1String("items") && include_types_ == QLatin1String("MusicAlbum")) {
+    // The albums' songs, in album order.
+    path = QStringLiteral("/Items");
+    if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
+    query.addQueryItem(QStringLiteral("IncludeItemTypes"), QStringLiteral("Audio"));
+    query.addQueryItem(QStringLiteral("Recursive"), QStringLiteral("true"));
+    if (!genre_id_.isEmpty()) query.addQueryItem(QStringLiteral("GenreIds"), genre_id_);
+    if (year_ > 0) query.addQueryItem(QStringLiteral("Years"), QString::number(year_));
+    if (!artist_id_.isEmpty()) query.addQueryItem(QStringLiteral("AlbumArtistIds"), artist_id_);
+    const QString album_order = QStringLiteral("Album,ParentIndexNumber,IndexNumber,SortName");
+    query.addQueryItem(QStringLiteral("SortBy"), artist_id_.isEmpty() ? QStringLiteral("AlbumArtist,") + album_order
+                                                                      : QStringLiteral("ProductionYear,") + album_order);
+  } else if (mode_ == QLatin1String("items") || mode_ == QLatin1String("search")) {
+    path = QStringLiteral("/Items");
+    addFilters(query);
+    if (mode_ == QLatin1String("search")) query.addQueryItem(QStringLiteral("SearchTerm"), search_term_);
+    else addSort(query);
+  } else {
+    return {};
+  }
+  return {{QStringLiteral("path"), path}, {QStringLiteral("query"), query.toString(QUrl::FullyEncoded)}};
+}
+
 QCoro::Task<> ItemListModel::fetchPage(quint64 generation, int start, int limit) {
   QPointer<ItemListModel> self(this);
   Session* session = Session::instance();
@@ -177,25 +243,25 @@ QCoro::Task<> ItemListModel::fetchPage(quint64 generation, int start, int limit)
     query.addQueryItem(QStringLiteral("Limit"), QString::number(limit > 0 ? limit : kPageSize));
     query.addQueryItem(QStringLiteral("EnableTotalRecordCount"), QStringLiteral("true"));
   }
-  auto add_sort = [&]() {
-    // Ties broken by name, so equal dates or ratings keep a stable order.
-    QString sort = sort_by_;
-    if (sort != QLatin1String("SortName") && sort != QLatin1String("Random")) sort += QStringLiteral(",SortName");
-    query.addQueryItem(QStringLiteral("SortBy"), sort);
-    query.addQueryItem(QStringLiteral("SortOrder"), descending_ ? QStringLiteral("Descending") : QStringLiteral("Ascending"));
-  };
 
   if (mode_ == QLatin1String("items") || mode_ == QLatin1String("search")) {
     path = QStringLiteral("/Items");
-    if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
-    if (!include_types_.isEmpty()) query.addQueryItem(QStringLiteral("IncludeItemTypes"), include_types_);
-    const bool recursive = recursive_ || mode_ == QLatin1String("search") || !genre_id_.isEmpty() || year_ > 0;
-    if (recursive) query.addQueryItem(QStringLiteral("Recursive"), QStringLiteral("true"));
-    if (!genre_id_.isEmpty()) query.addQueryItem(QStringLiteral("GenreIds"), genre_id_);
-    if (year_ > 0) query.addQueryItem(QStringLiteral("Years"), QString::number(year_));
-    if (hide_watched_) query.addQueryItem(QStringLiteral("Filters"), QStringLiteral("IsUnplayed"));
+    addFilters(query);
     if (mode_ == QLatin1String("search")) query.addQueryItem(QStringLiteral("SearchTerm"), search_term_);
-    if (mode_ != QLatin1String("search")) add_sort();
+    if (mode_ != QLatin1String("search")) addSort(query);
+  } else if (mode_ == QLatin1String("artists")) {
+    // Album artists, as the Jellyfin apps list them.
+    path = QStringLiteral("/Artists/AlbumArtists");
+    if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
+    if (!genre_id_.isEmpty()) query.addQueryItem(QStringLiteral("GenreIds"), genre_id_);
+    addSort(query);
+  } else if (mode_ == QLatin1String("playlist")) {
+    // A playlist in its own order.
+    path = QStringLiteral("/Playlists/%1/Items").arg(parent_id_);
+  } else if (mode_ == QLatin1String("musicgenres")) {
+    path = QStringLiteral("/MusicGenres");
+    if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
+    query.addQueryItem(QStringLiteral("SortBy"), QStringLiteral("SortName"));
   } else if (mode_ == QLatin1String("aired")) {
     path = QStringLiteral("/Items");
     if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
@@ -408,12 +474,7 @@ QCoro::Task<> ItemListModel::findLetterTask(QString letter, quint64 generation) 
     Session* session = Session::instance();
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("userId"), session->userId());
-    if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
-    if (!include_types_.isEmpty()) query.addQueryItem(QStringLiteral("IncludeItemTypes"), include_types_);
-    if (recursive_ || !genre_id_.isEmpty() || year_ > 0) query.addQueryItem(QStringLiteral("Recursive"), QStringLiteral("true"));
-    if (!genre_id_.isEmpty()) query.addQueryItem(QStringLiteral("GenreIds"), genre_id_);
-    if (year_ > 0) query.addQueryItem(QStringLiteral("Years"), QString::number(year_));
-    if (hide_watched_) query.addQueryItem(QStringLiteral("Filters"), QStringLiteral("IsUnplayed"));
+    addFilters(query);
     query.addQueryItem(QStringLiteral("NameLessThan"), letter);
     query.addQueryItem(QStringLiteral("Limit"), QStringLiteral("0"));
     query.addQueryItem(QStringLiteral("EnableTotalRecordCount"), QStringLiteral("true"));

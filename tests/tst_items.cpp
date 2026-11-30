@@ -11,6 +11,7 @@
 
 #include "jellyfin/ApiClient.h"
 #include "jellyfin/Items.h"
+#include "playback/Playback.h"
 #include "playback/Shuffle.h"
 
 using ember::jellyfin::ApiClient;
@@ -90,6 +91,77 @@ class TestItems : public QObject {
     QCOMPARE(Badges(m.value("mediaBadges")), QStringLiteral("HD|720 film|H.264 aspect|1.78 speaker|AAC channels|1.0"));
     QVERIFY(Badges(m.value("infoBadges")).startsWith(QStringLiteral("TV-PG calendar|")));
     QVERIFY(!Badges(m.value("infoBadges")).contains(QStringLiteral("RESUME")));
+  }
+
+  void song() {
+    const QJsonObject json = Fixture("song");
+    const QVariantMap m = ember::jellyfin::ItemToVariant(json, &api_);
+    QCOMPARE(m.value("name").toString(), QStringLiteral("Dawn"));
+    QVERIFY(m.value("playable").toBool());
+    QCOMPARE(m.value("mediaType").toString(), QStringLiteral("Audio"));
+    QCOMPARE(m.value("album").toString(), QStringLiteral("First Light"));
+    QCOMPARE(m.value("albumId").toString(), json.value("AlbumId").toString());
+    QCOMPARE(m.value("artists").toString(), QStringLiteral("Ember Test Band"));
+    QCOMPARE(m.value("artistId").toString(), json.value("AlbumArtists").toArray().first().toObject().value("Id").toString());
+    QCOMPARE(m.value("indexNumber").toInt(), 1);
+    // A song's length as on a CD player, and no watched state.
+    QCOMPARE(m.value("runtimeText").toString(), QStringLiteral("0:40"));
+    QCOMPARE(m.value("status").toString(), QString());
+    QVERIFY(!Badges(m.value("infoBadges")).contains(QStringLiteral("WATCHED")));
+    // No art of its own: the album's cover.
+    QVERIFY(m.value("poster").toString().contains(json.value("AlbumId").toString()));
+    // Lossless: bit depth and sample rate.
+    QCOMPARE(Badges(m.value("mediaBadges")), QStringLiteral("speaker|FLAC channels|1.0 BIT|24 KHZ|96"));
+  }
+
+  void album() {
+    const QJsonObject json = Fixture("album");
+    const QVariantMap m = ember::jellyfin::ItemToVariant(json, &api_);
+    QCOMPARE(m.value("type").toString(), QStringLiteral("MusicAlbum"));
+    QVERIFY(!m.value("playable").toBool());
+    QCOMPARE(m.value("albumArtist").toString(), QStringLiteral("Ember Test Band"));
+    QVERIFY(!m.value("artistId").toString().isEmpty());
+    QCOMPARE(m.value("status").toString(), QString());
+    QCOMPARE(Badges(m.value("infoBadges")), QStringLiteral("calendar|2020 clock|3 min TRACKS|4"));
+  }
+
+  // The songs a music item plays, as the queue asks the server for them.
+  void musicRequest_data() {
+    QTest::addColumn<QString>("type");
+    QTest::addColumn<QString>("collectionType");
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<QString>("filter");
+    QTest::addColumn<QString>("sort");
+    QTest::newRow("song") << "Audio" << "" << "/Items" << "Ids" << "";
+    QTest::newRow("album") << "MusicAlbum" << "" << "/Items" << "ParentId" << "ParentIndexNumber,IndexNumber,SortName";
+    QTest::newRow("artist") << "MusicArtist" << "" << "/Items" << "ArtistIds"
+                            << "ProductionYear,Album,ParentIndexNumber,IndexNumber,SortName";
+    QTest::newRow("genre") << "MusicGenre" << "" << "/Items" << "GenreIds"
+                           << "AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName";
+    QTest::newRow("playlist") << "Playlist" << "" << "/Playlists/x1/Items" << "" << "";
+    QTest::newRow("library") << "CollectionFolder" << "music" << "/Items" << "ParentId"
+                             << "AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName";
+  }
+
+  void musicRequest() {
+    QFETCH(QString, type);
+    QFETCH(QString, collectionType);
+    QFETCH(QString, path);
+    QFETCH(QString, filter);
+    QFETCH(QString, sort);
+    const QVariantMap request = ember::Playback::MusicRequest(
+        {{"type", type}, {"id", "x1"}, {"collectionType", collectionType}}, QStringLiteral("u1"));
+    QCOMPARE(request.value("path").toString(), path);
+    const QUrlQuery query(request.value("query").toString());
+    QCOMPARE(query.queryItemValue("userId"), QStringLiteral("u1"));
+    if (!filter.isEmpty()) QCOMPARE(query.queryItemValue(filter), QStringLiteral("x1"));
+    QCOMPARE(query.queryItemValue("SortBy"), sort);
+    if (path == QLatin1String("/Items")) QCOMPARE(query.queryItemValue("IncludeItemTypes"), QStringLiteral("Audio"));
+  }
+
+  void musicRequestOther() {
+    // A film has no songs.
+    QVERIFY(ember::Playback::MusicRequest({{"type", "Movie"}, {"id", "x1"}}, QStringLiteral("u1")).isEmpty());
   }
 
   void mediaBadges() {

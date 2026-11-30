@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -18,9 +19,14 @@
 
 namespace ember {
 
-// Plays one Jellyfin item through an MpvVideo: negotiates direct play or a
+// Plays Jellyfin items through an MpvVideo: negotiates direct play or a
 // server transcode (POST /Items/{id}/PlaybackInfo), picks audio and subtitle
 // tracks, reports progress to the server, and finds the next episode.
+//
+// It also keeps a play queue: a "Play On" list from another client, or the
+// songs of an album, artist, playlist or list. Songs play gaplessly: once a
+// song has started, the next one is negotiated and appended to mpv's
+// playlist, and when mpv moves on to it the queue follows.
 //
 // Behaviour follows Plezy's Jellyfin backend (GPL-3.0): playback.dart,
 // playback_progress_tracker.dart, track_selection_service.dart.
@@ -75,6 +81,17 @@ class Playback : public QObject {
   Q_PROPERTY(double behindLive READ behindLive NOTIFY cacheChanged)
   // {url (with %1 for the tile index), width, height, tileWidth, tileHeight,
   //  count, interval (seconds)}, or empty.
+  // The item is a song (or other audio): no picture, no subtitles.
+  Q_PROPERTY(bool music READ music NOTIFY itemChanged)
+  // The play queue: one map per entry (an item map once its details have
+  // arrived, else just {id}), the entry playing, and how many there are.
+  Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
+  Q_PROPERTY(int queueIndex READ queueIndex NOTIFY queueChanged)
+  Q_PROPERTY(int queueLength READ queueLength NOTIFY queueChanged)
+  // Jellyfin's names: RepeatNone, RepeatAll (the queue), RepeatOne (the item).
+  Q_PROPERTY(QString repeatMode READ repeatMode WRITE setRepeatMode NOTIFY repeatModeChanged)
+  // The queue after the playing entry is in random order.
+  Q_PROPERTY(bool queueShuffled READ queueShuffled WRITE setQueueShuffled NOTIFY queueChanged)
 
  public:
   enum class State { Idle, Loading, Playing, Ended, Failed };
@@ -115,6 +132,14 @@ class Playback : public QObject {
   double seekableStart() const { return seekable_start_; }
   double liveEdge() const { return live_edge_; }
   double behindLive() const { return shifted_ ? std::max(0.0, live_edge_ - position_ - live_gap_) : 0; }
+  bool music() const { return music_; }
+  QVariantList queue() const;
+  int queueIndex() const { return queue_index_; }
+  int queueLength() const { return int(queue_ids_.size()); }
+  QString repeatMode() const { return repeat_mode_; }
+  void setRepeatMode(const QString& mode);
+  bool queueShuffled() const { return queue_shuffled_; }
+  void setQueueShuffled(bool shuffled);
 
   // Starts |item_id|, resuming from the saved position unless |from_start|.
   Q_INVOKABLE void play(const QString& item_id, bool from_start = false);
@@ -135,6 +160,26 @@ class Playback : public QObject {
   // -1 turns subtitles off.
   Q_INVOKABLE void selectSubtitle(int index);
   Q_INVOKABLE void playNext();
+  // Back to the start of the item, or (near its start) the previous entry
+  // in the queue.
+  Q_INVOKABLE void playPrevious();
+  // Jumps to an entry of the queue.
+  Q_INVOKABLE void playQueueIndex(int index);
+  // Replaces the queue with |ids| and plays the one at |start_index|, from
+  // |start_seconds| (< 0: resume a video, start a song from the top).
+  Q_INVOKABLE void playIds(const QStringList& ids, int start_index = 0, double start_seconds = -1);
+  // Replaces the queue with the items of a request ({path, query} as from
+  // ItemListModel::trackRequest), starting with |start_id| (the first when
+  // empty), in random order when |shuffle|.
+  Q_INVOKABLE void playRequest(const QVariantMap& request, const QString& start_id = QString(), bool shuffle = false);
+  // The songs of a song, album, artist, playlist or music genre.
+  Q_INVOKABLE void playMusic(const QVariantMap& item, bool shuffle = false);
+  // Adds to the queue: after the playing entry when |next|, else at the end.
+  Q_INVOKABLE void enqueueIds(const QStringList& ids, bool next);
+  Q_INVOKABLE void enqueueMusic(const QVariantMap& item, bool next);
+  // The request for the songs of a music item ({path, query}), as
+  // playRequest takes it; empty for other items.
+  static QVariantMap MusicRequest(const QVariantMap& item, const QString& user_id);
   // Live: back to just short of the live edge.
   Q_INVOKABLE void backToLive();
 
@@ -157,6 +202,8 @@ class Playback : public QObject {
   void cacheChanged();
   void backgroundChanged();
   void audioDelayChanged();
+  void queueChanged();
+  void repeatModeChanged();
   // Playback ended by the user or at the end of the file, and the server
   // has been told. |completed| is true at the natural end.
   void finished(bool completed);
@@ -172,10 +219,40 @@ class Playback : public QObject {
     QString live_stream_id;  // a tuner the server opened for this playback
     QJsonObject source;
   };
+  struct StreamResult {
+    bool ok = false;
+    Stream stream;
+    QString error;
+  };
+  // The next song, appended to mpv's playlist ahead of time.
+  struct Gapless {
+    bool armed = false;
+    QJsonObject item;
+    Stream stream;
+    int queue_index = -1;
+  };
 
   // |start_seconds| < 0 resumes from the saved position (or 0 with |from_start|).
   QCoro::Task<> playTask(QString item_id, bool from_start, double start_seconds, quint64 generation);
   QCoro::Task<bool> negotiate(double start_seconds, quint64 generation);
+  QCoro::Task<StreamResult> requestStream(QString item_id, bool audio, double start_seconds, QString media_source_id,
+                                          int audio_index, int subtitle_index);
+  // The queue entry after the playing one (-1 at the end, unless repeating).
+  int nextQueueIndex() const;
+  void setQueue(const QStringList& ids, int index);
+  void playQueueEntry(int index, bool from_start, double start_seconds = -1);
+  QCoro::Task<> playRequestTask(QVariantMap request, QString start_id, bool shuffle, quint64 queue_generation);
+  QCoro::Task<> enqueueRequestTask(QVariantMap request, bool next, quint64 queue_generation);
+  QCoro::Task<> loadQueueInfo(quint64 queue_generation);
+  // Gapless: append the next song once both it and the playing one are known.
+  void armGapless();
+  QCoro::Task<> armGaplessTask(int queue_index, quint64 serial);
+  // Drops an appended song (the queue changed under it).
+  void disarmGapless();
+  // mpv moved on to the appended song.
+  void adoptGapless();
+  // Resets what belongs to one item, before the next starts.
+  void resetForItem();
   QCoro::Task<> loadSegments(QString item_id, quint64 generation);
   QCoro::Task<> loadNextItem(QJsonObject item, quint64 generation);
   QCoro::Task<> shuffleTask(QString series_id, QString season_id, quint64 generation);
@@ -243,6 +320,20 @@ class Playback : public QObject {
   bool mark_previous_played_ = false;
   quint64 generation_ = 0;
   QTimer progress_timer_;
+  bool music_ = false;
+  QStringList queue_ids_;
+  // The order before shuffling, to go back to.
+  QStringList queue_unshuffled_;
+  int queue_index_ = -1;
+  bool queue_shuffled_ = false;
+  QString repeat_mode_ = QStringLiteral("RepeatNone");
+  // Item maps of queue entries, by id, as they arrive.
+  QHash<QString, QVariantMap> queue_info_;
+  quint64 queue_generation_ = 0;
+  Gapless gapless_;
+  // Bumped whenever an appended song is dropped, so an append in flight
+  // can tell it is no longer wanted.
+  quint64 gapless_serial_ = 0;
 };
 
 }  // namespace ember

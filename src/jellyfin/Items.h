@@ -32,7 +32,10 @@ QString ImageUrl(const ApiClient* api, const QString& item_id, const QString& ty
 //   unplayedCount, isFavorite, poster, backdrop, logo, thumb, infoBadges,
 //   mediaBadges (see InfoBadges, MediaBadges), status (playable leaf: "watched",
 //   "inProgress", "unwatched"; folders and channels: ""), and for Live TV
-//   channelNumber, channelId, startEpoch, endEpoch (seconds), episodeTitle
+//   channelNumber, channelId, startEpoch, endEpoch (seconds), episodeTitle,
+//   and for music mediaType ("Audio", "Video"), album, albumId, albumArtist,
+//   artists (joined with commas) and artistId (the album artist's, else the
+//   first artist's). Music has no watched status.
 QVariantMap ItemToVariant(const QJsonObject& item, const ApiClient* api);
 
 // The details pane shows what it can as badges, as Amber does. Each is a map
@@ -41,10 +44,12 @@ QVariantMap ItemToVariant(const QJsonObject& item, const ApiClient* api);
 // (in an outlined block); any of them may be empty.
 //
 // About the item: rating, air date or year (a show's run), runtime, scores,
-// seasons and episodes, watched or unwatched count, favourite.
+// seasons and episodes, an album's tracks, an artist's albums, watched or
+// unwatched count (not for music), favourite.
 QVariantList InfoBadges(const QJsonObject& item);
 // About the file, from its first video and default (or first) audio stream:
 // resolution, codec, HDR, 3D, aspect ratio, audio codec, Atmos, channels,
+// bit depth and sample rate for audio-only files,
 // and CC when there are subtitles in |subtitle_language| (a preference as in
 // playback/TrackLanguage.h; any language when empty). ItemToVariant passes
 // the Subtitle language setting.

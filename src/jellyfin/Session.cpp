@@ -17,9 +17,12 @@
 #include <QNetworkInterface>
 #include <QStandardPaths>
 #include <QUdpSocket>
+#include <QUrlQuery>
 #include <QUuid>
 
 #include <QCoroTimer>
+
+#include <algorithm>
 
 #include "ApiClient.h"
 #include "EventSocket.h"
@@ -37,13 +40,14 @@ constexpr int kProbeTimeoutMs = 5000;
 constexpr int kQuickConnectPollMs = 3000;
 constexpr int kQuickConnectLifetimeMs = 5 * 60 * 1000;
 
-// Library kinds Ember can browse ("livetv" opens the channel guide). Music,
-// books, photos and playlists are left out.
+// Library kinds Ember can browse ("livetv" opens the channel guide). Books,
+// photos and playlist libraries are left out; music playlists are reached
+// from a music library.
 bool IsSupportedCollection(const QString& type) {
   static const QStringList supported = {QString(),           QStringLiteral("movies"),     QStringLiteral("tvshows"),
                                         QStringLiteral("boxsets"), QStringLiteral("homevideos"),
                                         QStringLiteral("musicvideos"), QStringLiteral("mixed"), QStringLiteral("folders"),
-                                        QStringLiteral("livetv")};
+                                        QStringLiteral("livetv"), QStringLiteral("music")};
   return supported.contains(type);
 }
 
@@ -78,6 +82,25 @@ Session* Session::create(QQmlEngine*, QJSEngine*) {
   return g_instance;
 }
 
+QCoro::Task<> Session::remotePlayTask(QStringList ids, double start_seconds, int start_index, QString command) {
+  // Music goes to the music player and video to the video player, so look
+  // at what the first item to play is.
+  QPointer<Session> self(this);
+  QString media_type;
+  if (!ids.isEmpty()) {
+    const QString id = ids.at(std::clamp(start_index, 0, int(ids.size()) - 1));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("userId"), user_id_);
+    query.addQueryItem(QStringLiteral("Ids"), id);
+    query.addQueryItem(QStringLiteral("EnableImages"), QStringLiteral("false"));
+    const Reply reply = co_await api_->get(QStringLiteral("/Items"), query);
+    if (!self) co_return;
+    const QJsonArray items = reply.object().value(QStringLiteral("Items")).toArray();
+    if (!items.isEmpty()) media_type = items.first().toObject().value(QStringLiteral("MediaType")).toString();
+  }
+  emit remotePlay(ids, start_seconds, start_index, command, media_type);
+}
+
 QString Session::statePath() const {
   return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/ember/session");
 }
@@ -94,7 +117,7 @@ void Session::load() {
   connect(events_, &EventSocket::libraryChanged, this, &Session::libraryChanged);
   connect(events_, &EventSocket::playRequested, this,
           [this](const QStringList& ids, qint64 start_ticks, int start_index, const QString& command) {
-            emit remotePlay(ids, start_ticks / 1e7, start_index, command);
+            remotePlayTask(ids, start_ticks / 1e7, start_index, command);
           });
   connect(events_, &EventSocket::playstateRequested, this, [this](const QString& command, qint64 seek_ticks) {
     emit remotePlaystate(command, seek_ticks / 1e7);

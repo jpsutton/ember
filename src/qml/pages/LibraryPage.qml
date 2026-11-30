@@ -10,6 +10,7 @@ import Ember
 // page the list, and on to the A-Z strip.
 FocusScope {
     id: page
+    objectName: "library"
 
     property var app
     property string title
@@ -46,8 +47,15 @@ FocusScope {
     readonly property bool sortable: items.mode === "items" && !context.fixedSort
     // "Hide watched" is for this list and what is opened from it; it is not
     // saved, so it ends with the list (home pops them all).
-    readonly property bool filterable: items.mode === "items" || items.mode === "aired"
-                                       || items.mode === "seasons" || items.mode === "episodes"
+    // Albums, artists, songs, playlists: no watched state, other sorts.
+    readonly property bool musicList: context.collectionType === "music" || items.mode === "playlist"
+                                      || items.mode === "artists" || items.mode === "musicgenres"
+                                      || ["Audio", "MusicAlbum", "Playlist"].indexOf(items.includeTypes) >= 0
+    // A list whose songs can be played all together (songs, albums, a playlist).
+    readonly property bool playsAll: items.mode === "playlist"
+                                     || (items.mode === "items" && ["Audio", "MusicAlbum"].indexOf(items.includeTypes) >= 0)
+    readonly property bool filterable: (items.mode === "items" || items.mode === "aired"
+                                        || items.mode === "seasons" || items.mode === "episodes") && !musicList
     readonly property var childContext: Object.assign({}, context, { hideWatched: items.hideWatched })
     readonly property string viewKey: context.viewKey || ""
 
@@ -141,6 +149,21 @@ FocusScope {
 
     function label2(item) {
         if (items.mode === "aired") return item.airedDate || ""
+        if (item.type === "Audio") {
+            if (context.album) return item.runtimeText || ""
+            switch (items.sortBy) {
+            case "Album,SortName": return item.album || ""
+            case "PlayCount": case "DatePlayed": case "DateCreated": case "Random": case "SortName":
+            default: return item.artists || ""
+            }
+        }
+        if (item.type === "MusicAlbum") {
+            if (items.sortBy === "ProductionYear" || context.artistId) return item.year ? String(item.year) : ""
+            if (items.sortBy === "DateCreated") return item.dateCreated || ""
+            return item.albumArtist || ""
+        }
+        if (item.type === "Playlist") return item.childCount ? qsTr("%1 songs").arg(item.childCount) : ""
+        if (item.type === "MusicArtist" || item.type === "MusicGenre") return ""
         switch (items.sortBy) {
         case "DateCreated": return item.dateCreated || ""
         case "PremiereDate": return item.premiereDate || (item.year ? String(item.year) : "")
@@ -153,6 +176,11 @@ FocusScope {
     }
 
     function rowTitle(item) {
+        // An album's songs by number (disc and number on several discs).
+        if (item.type === "Audio" && context.album) {
+            const disc = item.parentIndexNumber !== undefined && item.parentIndexNumber > 1 ? item.parentIndexNumber + "-" : ""
+            return (item.indexNumber !== undefined ? disc + item.indexNumber + ". " : "") + item.name
+        }
         if (item.type === "Episode") {
             if (items.mode === "episodes") return (item.indexNumber !== undefined ? item.indexNumber + ". " : "") + item.name
             return (item.seriesName ? item.seriesName + " · " : "") + item.name
@@ -160,9 +188,17 @@ FocusScope {
         return item.name
     }
 
+    // Plays this list's songs, from |startId| or the first.
+    function playAll(startId, shuffle) {
+        const request = items.trackRequest()
+        if (request.path) page.app.playTracks(request, startId, shuffle)
+    }
+
     function open() {
         if (view.currentIndex < 0) return
         const item = current
+        // A song plays its list from there on.
+        if (item.mediaType === "Audio") { playAll(item.id, false); return }
         if (item.playable) page.playedId = item.id
         if (item.type === "Series" || item.type === "Season") page.playedId = item.id
         page.app.openItem(item, Object.assign({}, page.childContext, { series: page.context.series }))
@@ -172,7 +208,15 @@ FocusScope {
         const options = []
         const actions = []
         function add(title, detail, action) { options.push({ title: title, detail: detail }); actions.push(action) }
-        const sorts = [
+        const sorts = items.includeTypes === "MusicAlbum" ? [
+            ["SortName", qsTr("Name")], ["AlbumArtist,SortName", qsTr("Artist")], ["ProductionYear", qsTr("Year")],
+            ["DateCreated", qsTr("Date added")], ["Random", qsTr("Random")]
+        ] : items.includeTypes === "Audio" ? [
+            ["SortName", qsTr("Name")], ["Artist,Album,SortName", qsTr("Artist")], ["Album,SortName", qsTr("Album")],
+            ["DateCreated", qsTr("Date added")], ["PlayCount", qsTr("Play count")], ["Random", qsTr("Random")]
+        ] : musicList ? [
+            ["SortName", qsTr("Name")], ["DateCreated", qsTr("Date added")], ["Random", qsTr("Random")]
+        ] : [
             ["SortName", qsTr("Name")], ["DateCreated", qsTr("Date added")], ["PremiereDate", qsTr("Release date")],
             ["CommunityRating", qsTr("Rating")], ["Runtime", qsTr("Runtime")], ["Random", qsTr("Random")]
         ]
@@ -186,6 +230,11 @@ FocusScope {
                 page.app.playShuffled(items.seriesId, items.mode === "episodes" ? items.seasonId : "")
             })
         }
+        if (page.playsAll && items.count > 0) {
+            add(qsTr("Play all"), "", () => page.playAll("", false))
+            add(qsTr("Shuffle"), "", () => page.playAll("", true))
+        }
+        if (page.app.musicActive) add(qsTr("Now playing"), "", () => page.app.showMusicPlayer())
         add(qsTr("View"), (views.find(v => v[0] === page.viewType) || views[0])[1], () => {
             page.app.menu.open(qsTr("View"), views.map(v => ({ title: v[1], checked: v[0] === page.viewType })),
                                (i) => page.setViewType(views[i][0]), "left")
@@ -242,7 +291,7 @@ FocusScope {
             pageBy(-step)
             break
         case Qt.Key_Info:
-            if (view.currentIndex >= 0 && current.type !== "Genre" && current.type !== "Year") {
+            if (view.currentIndex >= 0 && ["Genre", "MusicGenre", "Year"].indexOf(current.type) < 0) {
                 app.openInfo(current, childContext)
             }
             break
@@ -251,7 +300,10 @@ FocusScope {
             break
         case Qt.Key_MediaTogglePlayPause:
         case Qt.Key_MediaPlay:
-            if (current.playable) { playedId = current.id; app.play(current, false) }
+            // On anything else, the key goes on to the music playing.
+            if (current.mediaType === "Audio") playAll(current.id, false)
+            else if (current.playable) { playedId = current.id; app.play(current, false) }
+            else return false
             break
         default:
             return false
@@ -263,6 +315,7 @@ FocusScope {
     Backdrop {
         anchors.fill: parent
         source: page.current.backdrop || (page.context.series ? page.context.series.backdrop || "" : "")
+                || (page.context.album ? page.context.album.backdrop || "" : "")
         dim: page.simple ? 0.82 : page.viewType === "low" ? 0.45 : 0.62
     }
 

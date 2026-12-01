@@ -50,6 +50,7 @@ FocusScope {
     // Albums, artists, songs, playlists: no watched state, other sorts.
     readonly property bool musicList: context.collectionType === "music" || items.mode === "playlist"
                                       || items.mode === "artists" || items.mode === "musicgenres"
+                                      || items.mode === "musiclibraries"
                                       || ["Audio", "MusicAlbum", "Playlist"].indexOf(items.includeTypes) >= 0
     // A list whose songs can be played all together (songs, albums, a playlist).
     readonly property bool playsAll: items.mode === "playlist"
@@ -163,7 +164,7 @@ FocusScope {
             return item.albumArtist || ""
         }
         if (item.type === "Playlist") return item.childCount ? qsTr("%1 songs").arg(item.childCount) : ""
-        if (item.type === "MusicArtist" || item.type === "MusicGenre") return ""
+        if (["MusicArtist", "MusicGenre", "AllGenres", "CollectionFolder"].indexOf(item.type) >= 0) return ""
         switch (items.sortBy) {
         case "DateCreated": return item.dateCreated || ""
         case "PremiereDate": return item.premiereDate || (item.year ? String(item.year) : "")
@@ -291,7 +292,7 @@ FocusScope {
             pageBy(-step)
             break
         case Qt.Key_Info:
-            if (view.currentIndex >= 0 && ["Genre", "MusicGenre", "Year"].indexOf(current.type) < 0) {
+            if (view.currentIndex >= 0 && ["Genre", "MusicGenre", "AllGenres", "Year"].indexOf(current.type) < 0 && current.collectionType !== "music") {
                 app.openInfo(current, childContext)
             }
             break

@@ -293,8 +293,11 @@ QVariantMap Playback::MusicRequest(const QVariantMap& item, const QString& user_
     query.addQueryItem(QStringLiteral("SortBy"), QStringLiteral("AlbumArtist,Album,") + album_order);
   } else if (type == QLatin1String("Playlist")) {
     path = QStringLiteral("/Playlists/%1/Items").arg(id);
-  } else if (item.value(QStringLiteral("collectionType")).toString() == QLatin1String("music")) {
-    query.addQueryItem(QStringLiteral("ParentId"), id);
+  } else if (item.value(QStringLiteral("collectionType")).toString() == QLatin1String("music") ||
+             type == QLatin1String("AllGenres")) {
+    // A music library, or its "All genres" row.
+    query.addQueryItem(QStringLiteral("ParentId"),
+                       type == QLatin1String("AllGenres") ? item.value(QStringLiteral("libraryId")).toString() : id);
     query.addQueryItem(QStringLiteral("SortBy"), QStringLiteral("AlbumArtist,Album,") + album_order);
   } else {
     return {};

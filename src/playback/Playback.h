@@ -172,7 +172,8 @@ class Playback : public QObject {
   // ItemListModel::trackRequest), starting with |start_id| (the first when
   // empty), in random order when |shuffle|.
   Q_INVOKABLE void playRequest(const QVariantMap& request, const QString& start_id = QString(), bool shuffle = false);
-  // The songs of a song, album, artist, playlist or music genre.
+  // The songs of a song, album, artist, playlist, music genre or music
+  // library (also a genre list's "All genres" row, by its libraryId).
   Q_INVOKABLE void playMusic(const QVariantMap& item, bool shuffle = false);
   // Adds to the queue: after the playing entry when |next|, else at the end.
   Q_INVOKABLE void enqueueIds(const QStringList& ids, bool next);

@@ -53,6 +53,25 @@ Window {
         }, { libraryId: library.id, collectionType: library.collectionType, viewKey: library.id })
     }
 
+    // The music libraries on the home menu, in its order.
+    function musicLibraries() {
+        return Session.shownLibraries.filter(l => l.collectionType === "music")
+    }
+
+    // Music on the home menu: Library → Genre → Artist → Album → songs. With
+    // one music library, its genres come first.
+    function openMusic() {
+        const libraries = musicLibraries()
+        if (libraries.length === 1) openMusicLibrary(libraries[0])
+        else if (libraries.length > 1) openList(qsTr("Music"), { mode: "musiclibraries" },
+                                                { collectionType: "music", viewKey: "", fixedSort: true })
+    }
+
+    function openMusicLibrary(library) {
+        openList(library.name, { mode: "musicgenres", parentId: library.id },
+                 { libraryId: library.id, collectionType: "music", viewKey: "", fixedSort: true })
+    }
+
     function openList(title, query, context) {
         stack.push(libraryPage, { title: title, query: query, context: context || {} })
     }
@@ -75,10 +94,21 @@ Window {
             })
             return
         case "MusicArtist":
+            // Reached through a genre: that genre's albums only.
             openList(item.name, {
                 mode: "items", artistId: item.id, includeTypes: "MusicAlbum", recursive: true,
-                sortBy: "ProductionYear", descending: true
+                genreId: context.genreId || "", sortBy: "ProductionYear", descending: true
             }, Object.assign({}, context, { collectionType: "music", artistId: item.id, viewKey: "artist" }))
+            return
+        case "MusicGenre":
+            openList(item.name, { mode: "artists", parentId: context.libraryId || "", genreId: item.id },
+                     Object.assign({}, context, { collectionType: "music", genreId: item.id,
+                                                  viewKey: (context.libraryId || "") + "-artists" }))
+            return
+        case "AllGenres":
+            openList(qsTr("All genres"), { mode: "artists", parentId: context.libraryId || "" },
+                     Object.assign({}, context, { collectionType: "music", genreId: "",
+                                                  viewKey: (context.libraryId || "") + "-artists" }))
             return
         case "MusicAlbum":
             openList(item.name, {
@@ -90,7 +120,6 @@ Window {
             openList(item.name, { mode: "playlist", parentId: item.id },
                      Object.assign({}, context, { playlist: item, viewKey: "playlist", fixedSort: true }))
             return
-        case "MusicGenre":
         case "Genre":
             openList(item.name, {
                 mode: "items", parentId: context.libraryId || "", genreId: item.id,
@@ -104,7 +133,9 @@ Window {
             }, Object.assign({}, context, { viewKey: (context.libraryId || "") + "-year" }))
             return
         }
-        if (item.playable) {
+        if (item.collectionType === "music") {
+            openMusicLibrary(item)
+        } else if (item.playable) {
             play(item, false)
         } else {
             openList(item.name, { mode: "items", parentId: item.id }, Object.assign({}, context, { viewKey: item.id }))
@@ -260,7 +291,8 @@ Window {
 
     // Music items: albums, artists, playlists, songs, genres.
     function isMusic(item) {
-        return item.mediaType === "Audio" || ["MusicAlbum", "MusicArtist", "MusicGenre", "Playlist"].indexOf(item.type) >= 0
+        return item.mediaType === "Audio" || item.collectionType === "music"
+               || ["MusicAlbum", "MusicArtist", "MusicGenre", "AllGenres", "Playlist"].indexOf(item.type) >= 0
     }
 
     // The context menu for an item (Menu key, or OK held).
@@ -282,10 +314,14 @@ Window {
                 add(qsTr("Go to album"), () => openItem({ type: "MusicAlbum", id: item.albumId, name: item.album }, context))
             }
             if (item.artistId) {
+                // All the artist's albums, not just one genre's.
                 add(qsTr("Go to artist"), () => openItem({ type: "MusicArtist", id: item.artistId,
-                                                          name: item.albumArtist || item.artists }, context))
+                                                          name: item.albumArtist || item.artists },
+                                                        Object.assign({}, context, { genreId: "" })))
             }
-            if (item.type !== "MusicGenre") add(qsTr("Information"), () => openInfo(item, context))
+            if (["MusicGenre", "AllGenres"].indexOf(item.type) < 0 && item.collectionType !== "music") {
+                add(qsTr("Information"), () => openInfo(item, context))
+            }
             menu.open(item.name, options, (index) => actions[index]())
             return
         }

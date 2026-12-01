@@ -22,7 +22,8 @@ details, and everything done with a TV remote.
   not weeks later when it officially airs.
 - Remembers where you stopped, skips intros, and offers the next episode
   when one ends.
-- Plays music: browse by album, artist, song, genre, year or playlist, play
+- Plays music: browse by genre, artist and album, or by song, year or
+  playlist, play
   or shuffle an album, an artist or the whole library, and queue more while
   it plays. Songs run into each other without a gap, and the music keeps
   playing while you browse.
@@ -93,7 +94,12 @@ Left and Right skip within the last few minutes, pause works too, and Menu
 offers favourites and "Back to live". The Guide button on the remote opens
 Live TV from anywhere.
 
-**Music.** OK on a song plays its list from there. Menu on an album, artist
+**Music.** All music libraries share one Music entry on the home menu.
+OK on it goes Library → Genre → Artist → Album → songs; with one music
+library, it starts at the genres, and "All genres" lists every artist.
+Left on Music offers albums, artists, songs, recently added and played,
+favourites, years, playlists and Shuffle all (with several music libraries,
+pick the library first). OK on a song plays its list from there. Menu on an album, artist
 or playlist offers Play, Shuffle, and (while music plays) Play next and Add
 to queue. The Now playing screen shows the cover and what comes next:
 

@@ -141,6 +141,8 @@ class TestItems : public QObject {
     QTest::newRow("playlist") << "Playlist" << "" << "/Playlists/x1/Items" << "" << "";
     QTest::newRow("library") << "CollectionFolder" << "music" << "/Items" << "ParentId"
                              << "AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName";
+    QTest::newRow("all genres") << "AllGenres" << "" << "/Items" << "ParentId"
+                                << "AlbumArtist,Album,ParentIndexNumber,IndexNumber,SortName";
   }
 
   void musicRequest() {
@@ -150,7 +152,9 @@ class TestItems : public QObject {
     QFETCH(QString, filter);
     QFETCH(QString, sort);
     const QVariantMap request = ember::Playback::MusicRequest(
-        {{"type", type}, {"id", "x1"}, {"collectionType", collectionType}}, QStringLiteral("u1"));
+        {{"type", type}, {"id", type == QLatin1String("AllGenres") ? "allgenres:x1" : "x1"}, {"libraryId", "x1"},
+         {"collectionType", collectionType}},
+        QStringLiteral("u1"));
     QCOMPARE(request.value("path").toString(), path);
     const QUrlQuery query(request.value("query").toString());
     QCOMPARE(query.queryItemValue("userId"), QStringLiteral("u1"));

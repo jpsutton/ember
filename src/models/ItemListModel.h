@@ -29,8 +29,11 @@ namespace ember {
 //   "aired"     /Items under parentId, newest first by jellyfin::AiredDate
 //               (episodes a streaming service released early sort by the
 //               date they were added, not their future air date)
-//   "artists"   /Artists/AlbumArtists under parentId
-//   "musicgenres" /MusicGenres under parentId
+//   "artists"   /Artists/AlbumArtists under parentId; with genreId, the
+//               album artists of that genre's albums (not paged)
+//   "musicgenres" /MusicGenres under parentId, after an "All genres" row
+//               (type AllGenres)
+//   "musiclibraries" the home menu's music libraries, in its order
 //   "playlist"  /Playlists/{parentId}/Items, in the playlist's order
 // In "items", artistId keeps an artist's albums (includeTypes MusicAlbum)
 // or songs, and mediaTypes filters by "Audio" or "Video".
@@ -159,6 +162,8 @@ class ItemListModel : public QAbstractListModel {
   void scheduleReload();
   QCoro::Task<> fetchPage(quint64 generation, int start, int limit = 0);
   QCoro::Task<> loadToEndTask(quint64 generation);
+  // "artists" in a genre: the album artists of the genre's albums.
+  QCoro::Task<> fetchGenreArtists(quint64 generation);
   QCoro::Task<> refreshItemsTask(QStringList ids);
   QCoro::Task<> setPlayedTask(QString id, bool played);
   QCoro::Task<> findLetterTask(QString letter, quint64 generation);

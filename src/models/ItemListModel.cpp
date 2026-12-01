@@ -101,8 +101,8 @@ QHash<int, QByteArray> ItemListModel::roleNames() const {
 
 bool ItemListModel::pagedMode() const {
   return mode_ == QLatin1String("items") || mode_ == QLatin1String("resume") || mode_ == QLatin1String("nextup") ||
-         mode_ == QLatin1String("search") || mode_ == QLatin1String("aired") || mode_ == QLatin1String("artists") ||
-         mode_ == QLatin1String("playlist");
+         mode_ == QLatin1String("search") || mode_ == QLatin1String("aired") ||
+         (mode_ == QLatin1String("artists") && genre_id_.isEmpty()) || mode_ == QLatin1String("playlist");
 }
 
 bool ItemListModel::canFetchMore(const QModelIndex& parent) const {
@@ -224,11 +224,82 @@ QVariantMap ItemListModel::trackRequest() const {
   return {{QStringLiteral("path"), path}, {QStringLiteral("query"), query.toString(QUrl::FullyEncoded)}};
 }
 
+QCoro::Task<> ItemListModel::fetchGenreArtists(quint64 generation) {
+  // Jellyfin filters artists by their own genres, which artists read from
+  // tags seldom have; go by the genre's albums and their album artists.
+  QPointer<ItemListModel> self(this);
+  Session* session = Session::instance();
+  ApiClient* api = session->api();
+  setLoading(true);
+  QUrlQuery query;
+  query.addQueryItem(QStringLiteral("userId"), session->userId());
+  if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
+  query.addQueryItem(QStringLiteral("IncludeItemTypes"), QStringLiteral("MusicAlbum"));
+  query.addQueryItem(QStringLiteral("Recursive"), QStringLiteral("true"));
+  query.addQueryItem(QStringLiteral("GenreIds"), genre_id_);
+  query.addQueryItem(QStringLiteral("EnableImages"), QStringLiteral("false"));
+  query.addQueryItem(QStringLiteral("EnableUserData"), QStringLiteral("false"));
+  const Reply albums = co_await api->get(QStringLiteral("/Items"), query);
+  if (!self || generation != generation_) co_return;
+  if (!albums.ok()) {
+    setLoading(false);
+    setError(tr("Could not load the list (%1).").arg(albums.error));
+    exhausted_ = true;
+    co_return;
+  }
+  QStringList ids;
+  for (const QJsonValue& value : albums.object().value(QStringLiteral("Items")).toArray()) {
+    for (const QJsonValue& artist : value.toObject().value(QStringLiteral("AlbumArtists")).toArray()) {
+      const QString id = artist.toObject().value(QStringLiteral("Id")).toString();
+      if (!id.isEmpty() && !ids.contains(id)) ids.append(id);
+    }
+  }
+  // A hundred ids to a request keeps the URL short.
+  QList<QJsonObject> artists;
+  for (qsizetype from = 0; from < ids.size(); from += 100) {
+    QUrlQuery artist_query;
+    artist_query.addQueryItem(QStringLiteral("userId"), session->userId());
+    artist_query.addQueryItem(QStringLiteral("Ids"), ids.mid(from, 100).join(QLatin1Char(',')));
+    artist_query.addQueryItem(QStringLiteral("Fields"), jellyfin::ListFields());
+    artist_query.addQueryItem(QStringLiteral("EnableImageTypes"), QStringLiteral("Primary,Backdrop,Logo,Thumb"));
+    artist_query.addQueryItem(QStringLiteral("ImageTypeLimit"), QStringLiteral("1"));
+    const Reply reply = co_await api->get(QStringLiteral("/Items"), artist_query);
+    if (!self || generation != generation_) co_return;
+    if (!reply.ok()) {
+      setLoading(false);
+      setError(tr("Could not load the list (%1).").arg(reply.error));
+      exhausted_ = true;
+      co_return;
+    }
+    for (const QJsonValue& value : reply.object().value(QStringLiteral("Items")).toArray()) artists.append(value.toObject());
+  }
+  std::sort(artists.begin(), artists.end(), [](const QJsonObject& a, const QJsonObject& b) {
+    const auto key = [](const QJsonObject& o) {
+      const QString sort = o.value(QStringLiteral("SortName")).toString();
+      return (sort.isEmpty() ? o.value(QStringLiteral("Name")).toString() : sort).toLower();
+    };
+    return key(a) < key(b);
+  });
+  if (descending_) std::reverse(artists.begin(), artists.end());
+  QJsonArray rows;
+  for (const QJsonObject& artist : artists) rows.append(artist);
+  setLoading(false);
+  total_ = unfiltered_count_ = int(rows.size());
+  exhausted_ = true;
+  appendRows(rows);
+  emit countChanged();
+  emit loaded();
+}
+
 QCoro::Task<> ItemListModel::fetchPage(quint64 generation, int start, int limit) {
   QPointer<ItemListModel> self(this);
   Session* session = Session::instance();
   ApiClient* api = session->api();
   const QString user_id = session->userId();
+  if (mode_ == QLatin1String("artists") && !genre_id_.isEmpty()) {
+    co_await fetchGenreArtists(generation);
+    co_return;
+  }
   setLoading(true);
 
   QUrlQuery query;
@@ -253,11 +324,12 @@ QCoro::Task<> ItemListModel::fetchPage(quint64 generation, int start, int limit)
     // Album artists, as the Jellyfin apps list them.
     path = QStringLiteral("/Artists/AlbumArtists");
     if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
-    if (!genre_id_.isEmpty()) query.addQueryItem(QStringLiteral("GenreIds"), genre_id_);
     addSort(query);
   } else if (mode_ == QLatin1String("playlist")) {
     // A playlist in its own order.
     path = QStringLiteral("/Playlists/%1/Items").arg(parent_id_);
+  } else if (mode_ == QLatin1String("musiclibraries")) {
+    path = QStringLiteral("/UserViews");
   } else if (mode_ == QLatin1String("musicgenres")) {
     path = QStringLiteral("/MusicGenres");
     if (!parent_id_.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), parent_id_);
@@ -345,6 +417,26 @@ QCoro::Task<> ItemListModel::fetchPage(quint64 generation, int start, int limit)
     if (releaseAired(cutoff) == 0 && !exhausted_) fetchPage(generation, aired_fetched_);
   } else {
     QJsonArray items = reply.json.isArray() ? reply.array() : reply.object().value(QStringLiteral("Items")).toArray();
+    if (mode_ == QLatin1String("musiclibraries")) {
+      // The music libraries the home menu shows, in its order.
+      QJsonArray music;
+      for (const QVariant& entry : session->shownLibraries()) {
+        const QVariantMap library = entry.toMap();
+        if (library.value(QStringLiteral("collectionType")).toString() != QLatin1String("music")) continue;
+        for (const QJsonValue& value : items) {
+          if (value.toObject().value(QStringLiteral("Id")).toString() == library.value(QStringLiteral("id")).toString()) {
+            music.append(value);
+          }
+        }
+      }
+      items = music;
+    } else if (mode_ == QLatin1String("musicgenres")) {
+      // Every artist, whatever their genre (and songs with none).
+      items.prepend(QJsonObject{{QStringLiteral("Id"), QStringLiteral("allgenres:") + parent_id_},
+                                {QStringLiteral("Name"), tr("All genres")},
+                                {QStringLiteral("Type"), QStringLiteral("AllGenres")},
+                                {QStringLiteral("IsFolder"), true}});
+    }
     unfiltered_count_ = int(items.size());
     // The server's seasons and episodes endpoints have no played filter.
     if (hide_watched_ && (mode_ == QLatin1String("seasons") || mode_ == QLatin1String("episodes"))) {

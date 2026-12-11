@@ -138,8 +138,10 @@ class Session : public QObject {
   // From the server's event stream.
   void userDataChanged(const QString& itemId);
   void libraryChanged();
-  // Remote control from another Jellyfin client ("Play On").
-  void remotePlay(const QStringList& itemIds, double startSeconds, int startIndex, const QString& command);
+  // Remote control from another Jellyfin client ("Play On"). |mediaType| is
+  // that of the item to start with ("Video", "Audio"), empty if unknown.
+  void remotePlay(const QStringList& itemIds, double startSeconds, int startIndex, const QString& command,
+                  const QString& mediaType);
   void remotePlaystate(const QString& command, double seekSeconds);
   void remoteCommand(const QString& name, const QVariantMap& arguments);
 
@@ -170,6 +172,7 @@ class Session : public QObject {
   QCoro::Task<> quickConnectTask();
   QCoro::Task<> refreshLibrariesTask();
   QCoro::Task<> validateSessionTask();
+  QCoro::Task<> remotePlayTask(QStringList ids, double start_seconds, int start_index, QString command);
   // Ends a saved server's session (its token) on that server.
   QCoro::Task<> logoutTask(QString url, QString token);
   void finishSignIn(const QJsonObject& authentication);

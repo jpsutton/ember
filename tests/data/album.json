@@ -1,0 +1,61 @@
+{
+ "Name": "First Light",
+ "ServerId": "6c0898f9e2144e759dcbb04ff23db4ac",
+ "Id": "16460c83a5a037f638a1c3719af306ea",
+ "DateCreated": "2026-11-30T12:31:14.7988425Z",
+ "SortName": "first light",
+ "PremiereDate": "2020-01-01T00:00:00.0000000Z",
+ "ChannelId": null,
+ "Taglines": [],
+ "Genres": [
+  "Electronic"
+ ],
+ "RunTimeTicks": 1600000000,
+ "ProductionYear": 2020,
+ "IsFolder": true,
+ "Type": "MusicAlbum",
+ "Studios": [],
+ "GenreItems": [
+  {
+   "Name": "Electronic",
+   "Id": "6ca4fc40460773bb0ac0cd7c74ca4807"
+  }
+ ],
+ "UserData": {
+  "PlaybackPositionTicks": 0,
+  "PlayCount": 0,
+  "IsFavorite": false,
+  "Played": false,
+  "Key": "Ember Test Band-First Light",
+  "ItemId": "16460c83a5a037f638a1c3719af306ea"
+ },
+ "RecursiveItemCount": 4,
+ "ChildCount": 4,
+ "Artists": [
+  "Ember Test Band"
+ ],
+ "ArtistItems": [
+  {
+   "Name": "Ember Test Band",
+   "Id": "aad4858aa16578c3d69d951b0e3c9577"
+  }
+ ],
+ "AlbumArtist": "Ember Test Band",
+ "AlbumArtists": [
+  {
+   "Name": "Ember Test Band",
+   "Id": "aad4858aa16578c3d69d951b0e3c9577"
+  }
+ ],
+ "ImageTags": {
+  "Primary": "96a24895dbdf57d8bdb754b2d781f2bb"
+ },
+ "BackdropImageTags": [],
+ "ImageBlurHashes": {
+  "Primary": {
+   "96a24895dbdf57d8bdb754b2d781f2bb": "e~K-:.$rk7*Zn9ogW-aynmW.bba{WpahW;kUjZWqWCjbnjSea}kBW-"
+  }
+ },
+ "LocationType": "FileSystem",
+ "MediaType": "Unknown"
+}

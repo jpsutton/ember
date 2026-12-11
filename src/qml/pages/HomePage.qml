@@ -7,6 +7,7 @@ import Ember
 // that slides in on Left.
 FocusScope {
     id: page
+    objectName: "home"
 
     property var app
     // The player this page covers (Home during playback), still playing;
@@ -15,12 +16,46 @@ FocusScope {
     readonly property bool overPlayer: player !== null && player.active
 
     readonly property var menuItems: {
-        const items = Session.shownLibraries.map(l => ({ title: l.name, kind: "library", library: l }))
+        // Music libraries share one Music entry, where the first of them is.
+        const items = []
+        for (const library of Session.shownLibraries) {
+            if (library.collectionType !== "music") items.push({ title: library.name, kind: "library", library: library })
+            else if (!items.some(e => e.kind === "music")) items.push({ title: qsTr("Music"), kind: "music" })
+        }
+        // Music playing behind: a way back to it, after the libraries (so
+        // the libraries keep their places).
+        if (page.app.musicActive) items.push({ title: qsTr("Now playing"), kind: "nowplaying" })
         items.push({ title: qsTr("Search"), kind: "search" })
         items.push({ title: qsTr("Settings"), kind: "settings" })
         return items
     }
     readonly property var focused: menuItems[menu.currentIndex] || ({})
+    // The library behind the focused entry (Music: the first music library).
+    readonly property var focusedLibrary: focused.kind === "library" ? focused.library
+                                          : focused.kind === "music" ? (page.app.musicLibraries()[0] || null) : null
+
+    // The menu keeps its place when Now playing comes or goes: a new model
+    // puts the highlight back on the first row, so remember the focused
+    // entry and go back to it.
+    property string focusedKey: ""
+    property int focusedIndex: 0
+    property int knownCount: 0
+    function entryKey(entry) { return entry ? (entry.kind === "library" ? entry.library.id : entry.kind) : "" }
+    onMenuItemsChanged: Qt.callLater(() => {
+        const index = page.menuItems.findIndex(e => page.entryKey(e) === page.focusedKey)
+        // Gone (Now playing itself): the row that took its place.
+        menu.currentIndex = index >= 0 ? index : Math.min(page.focusedIndex, page.menuItems.length - 1)
+        page.knownCount = page.menuItems.length
+    })
+    Component.onCompleted: knownCount = menuItems.length
+    Connections {
+        target: menu
+        function onCurrentIndexChanged() {
+            if (page.menuItems.length !== page.knownCount) return
+            page.focusedKey = page.entryKey(page.menuItems[menu.currentIndex])
+            page.focusedIndex = menu.currentIndex
+        }
+    }
 
     // Submenu entries for a library, by its type.
     function submenuFor(library) {
@@ -58,6 +93,23 @@ FocusScope {
             add(qsTr("Unwatched shows"), Object.assign({}, all, { hideWatched: true }), { viewKey: library.id + "-unwatched" })
             add(qsTr("Genres"), { mode: "genres", parentId: library.id, includeTypes: "Series" }, { viewKey: "", fixedSort: true })
             add(qsTr("Years"), { mode: "years", parentId: library.id, includeTypes: "Series" }, { viewKey: "", fixedSort: true })
+        } else if (library.collectionType === "music") {
+            const songs = { mode: "items", parentId: library.id, includeTypes: "Audio", recursive: true }
+            add(qsTr("Albums"), all)
+            add(qsTr("Artists"), { mode: "artists", parentId: library.id }, { viewKey: library.id + "-artists" })
+            add(qsTr("Songs"), songs, { viewKey: library.id + "-songs" })
+            add(qsTr("Recently added"), Object.assign({}, all, { sortBy: "DateCreated", descending: true }),
+                { viewKey: library.id + "-recent", fixedSort: true, listTitle: library.name + " · " + qsTr("Recently added") })
+            add(qsTr("Recently played"), Object.assign({}, songs, { filters: "IsPlayed", sortBy: "DatePlayed", descending: true }),
+                { viewKey: "", fixedSort: true, listTitle: library.name + " · " + qsTr("Recently played") })
+            add(qsTr("Most played"), Object.assign({}, songs, { filters: "IsPlayed", sortBy: "PlayCount", descending: true }),
+                { viewKey: "", fixedSort: true, listTitle: library.name + " · " + qsTr("Most played") })
+            add(qsTr("Favourites"), Object.assign({}, songs, { filters: "IsFavorite" }), { viewKey: library.id + "-favourites" })
+            add(qsTr("Genres"), { mode: "musicgenres", parentId: library.id }, { viewKey: "", fixedSort: true })
+            add(qsTr("Years"), { mode: "years", parentId: library.id, includeTypes: "MusicAlbum" }, { viewKey: "", fixedSort: true })
+            add(qsTr("Playlists"), { mode: "items", includeTypes: "Playlist", mediaTypes: "Audio", recursive: true },
+                { viewKey: "playlists" })
+            entries.push({ title: qsTr("Shuffle all"), action: () => page.app.playMusic(library, true) })
         } else {
             add(qsTr("Browse"), all)
             // A collection library's films aren't its descendants.
@@ -67,8 +119,18 @@ FocusScope {
         return entries
     }
 
+    // Music's submenu: the library's, or with several music libraries, the
+    // libraries, each opening its own.
+    function musicSubmenu() {
+        const libraries = page.app.musicLibraries()
+        if (libraries.length === 1) return submenuFor(libraries[0])
+        return libraries.map(l => ({ title: l.name, submenu: () => submenuFor(l) }))
+    }
+
     function activate(entry) {
-        if (entry.kind === "library" && entry.library.collectionType === "livetv") page.app.openLiveTv()
+        if (entry.kind === "nowplaying") page.app.showMusicPlayer()
+        else if (entry.kind === "music") page.app.openMusic()
+        else if (entry.kind === "library" && entry.library.collectionType === "livetv") page.app.openLiveTv()
         else if (entry.kind === "library") page.app.openLibrary(entry.library)
         else if (entry.kind === "search") page.app.stack.push(page.app.searchPageComponent)
         else if (entry.kind === "settings") page.app.stack.push(page.app.settingsPageComponent)
@@ -85,9 +147,11 @@ FocusScope {
     function openSubmenu() {
         // Live TV opens straight to its guide.
         if (page.focused.kind === "library" && page.focused.library.collectionType === "livetv") return
-        if (page.focused.kind === "library") submenu.model = submenuFor(page.focused.library)
-        else if (page.focused.kind === "settings") submenu.model = settingsSubmenu()
+        if (page.focused.kind === "library") submenuEntries = submenuFor(page.focused.library)
+        else if (page.focused.kind === "music") submenuEntries = musicSubmenu()
+        else if (page.focused.kind === "settings") submenuEntries = settingsSubmenu()
         else return
+        submenuStack = []
         submenu.currentIndex = 0
         submenuOpen = true
         submenu.forceActiveFocus()
@@ -95,7 +159,31 @@ FocusScope {
 
     function closeSubmenu() {
         submenuOpen = false
+        submenuStack = []
         menu.forceActiveFocus()
+    }
+
+    // Nested submenus (a music library's, under Music): the menus above the
+    // one showing, to go back to.
+    // The menus above the one showing (entries and highlight), and the
+    // entries showing. Kept here rather than read back from the view, which
+    // hands out its own copy of the model.
+    property var submenuStack: []
+    property var submenuEntries: []
+
+    function enterSubmenu(entries) {
+        submenuStack = submenuStack.concat([{ entries: submenuEntries, index: submenu.currentIndex }])
+        submenuEntries = entries
+        submenu.currentIndex = 0
+    }
+
+    // Back or Left: up one level, or shut.
+    function leaveSubmenu() {
+        if (submenuStack.length === 0) { closeSubmenu(); return }
+        const previous = submenuStack[submenuStack.length - 1]
+        submenuStack = submenuStack.slice(0, -1)
+        submenuEntries = previous.entries
+        submenu.currentIndex = previous.index
     }
 
     property bool submenuOpen: false
@@ -104,12 +192,12 @@ FocusScope {
     ItemListModel {
         id: fanart
         // Collections and Live TV have no fanart of their own; use any film's.
-        readonly property bool collections: page.focused.kind === "library"
-                                            && ["boxsets", "livetv"].indexOf(page.focused.library.collectionType) >= 0
+        readonly property bool collections: page.focusedLibrary !== null
+                                            && ["boxsets", "livetv"].indexOf(page.focusedLibrary.collectionType) >= 0
         mode: "items"
-        parentId: page.focused.kind === "library" && !collections ? page.focused.library.id : ""
-        includeTypes: page.focused.kind === "library" && !collections
-                      ? (page.app.libraryTypes(page.focused.library.collectionType) || "Movie,Series") : "Movie,Series"
+        parentId: page.focusedLibrary !== null && !collections ? page.focusedLibrary.id : ""
+        includeTypes: page.focusedLibrary !== null && !collections
+                      ? (page.app.libraryTypes(page.focusedLibrary.collectionType) || "Movie,Series") : "Movie,Series"
         recursive: true
         sortBy: "Random"
         onLoaded: backdropTimer.pick()
@@ -262,15 +350,20 @@ FocusScope {
             fontSize: Theme.rowFont
             horizontalAlignment: Text.AlignLeft
             dimmed: false
+            model: page.submenuEntries
             onActivated: (index) => {
-                const entry = submenu.model[index]
+                const entry = page.submenuEntries[index]
+                if (entry.submenu) { page.enterSubmenu(entry.submenu()); return }
                 page.closeSubmenu()
                 if (entry.action) entry.action()
                 else page.app.openList(entry.context.listTitle || entry.title, entry.query, entry.context)
             }
             Keys.onPressed: (event) => {
-                if (event.key === Qt.Key_Right || event.key === Qt.Key_Back || event.key === Qt.Key_Left) {
+                if (event.key === Qt.Key_Right) {
                     page.closeSubmenu()
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Back || event.key === Qt.Key_Left) {
+                    page.leaveSubmenu()
                     event.accepted = true
                 }
             }

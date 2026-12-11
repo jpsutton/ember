@@ -12,12 +12,22 @@ import Ember.Player
 // jump chapters, Menu opens audio, subtitle and audio offset choices, Info
 // toggles the panel, Back or Stop ends playback. Home leaves it playing under a home
 // page of its own, and Back there comes back to it (see Main.goHome).
+//
+// Songs show a Now playing screen instead of the picture. The music player
+// (music: true) is made by Main and outlives the page stack: Back leaves the
+// music playing, Up and Down go to the previous and next song, and Menu has
+// the queue, shuffle and repeat.
 FocusScope {
     id: page
     objectName: "player"
 
     property var app
     property alias playback: playback
+    // Main's music player: started through its playback, not itemId, and
+    // Back leaves it playing.
+    property bool music: false
+    // Songs: the Now playing screen instead of the picture.
+    readonly property bool audio: music || playback.music
     // Under a home page that Home put on top: the sound plays on.
     property bool backgrounded: false
     // Stopped for good under other pages (something else started playing,
@@ -58,15 +68,20 @@ FocusScope {
                                     ? playback.position >= playback.creditsStart
                                     : playback.duration - playback.position <= 30)
     readonly property bool showNext: playback.nextItem.id !== undefined && nearEnd && !nextDismissed
-                                     && playback.state === Playback.Playing
+                                     && playback.state === Playback.Playing && !audio
+    readonly property bool hasNext: playback.nextItem.id !== undefined
 
     Playback {
         id: playback
         video: videoLoader.item
         background: page.backgrounded
         onFinished: (completed) => {
-            if (completed && page.queue.length > 0) {
-                page.playFromQueue()
+            // A queue (songs, or Play On) runs on whatever the setting says.
+            if (completed && page.hasNext && (page.audio || playback.queueIndex + 1 < playback.queueLength
+                                              || playback.repeatMode === "RepeatAll")) {
+                page.startNext()
+            } else if (page.music) {
+                page.app.stopMusic()
             } else if (completed && playback.nextItem.id !== undefined && EmberSettings.autoPlayNext && !page.nextDismissed) {
                 page.startNext()
             } else if (page.backgrounded) {
@@ -111,23 +126,12 @@ FocusScope {
         }
     }
 
-    function playFromQueue() {
-        const next = queue[0]
-        queue = queue.slice(1)
-        playback.play(next, false)
-        showOsd()
-    }
-
     // A "Play On" request while the player is already up.
     function playQueue(ids, startIndex, startSeconds, command) {
-        if (command === "PlayNext") {
-            queue = ids.concat(queue)
-        } else if (command === "PlayLast") {
-            queue = queue.concat(ids)
+        if (command === "PlayNext" || command === "PlayLast") {
+            playback.enqueueIds(ids, command === "PlayNext")
         } else {
-            queue = ids.slice(startIndex + 1)
-            if (startSeconds > 0) playback.playAt(ids[startIndex], startSeconds)
-            else playback.play(ids[startIndex], false)
+            playback.playIds(ids, startIndex, startSeconds > 0 ? startSeconds : -1)
             showOsd()
         }
     }
@@ -142,10 +146,9 @@ FocusScope {
         case "Seek": playback.seekTo(seekSeconds); break
         case "Rewind": skip(-EmberSettings.seekStepSeconds); break
         case "FastForward": skip(EmberSettings.seekStepSeconds); break
-        case "PreviousTrack": playback.seekTo(0); break
+        case "PreviousTrack": playback.playPrevious(); break
         case "NextTrack":
-            if (queue.length > 0) playFromQueue()
-            else if (playback.nextItem.id !== undefined) startNext()
+            if (hasNext) startNext()
             break
         }
         showOsd()
@@ -196,7 +199,52 @@ FocusScope {
         showOsd()
     }
 
+    // Leaves the music playing and goes back to browsing.
+    function leaveMusic() {
+        if (page.app.stack.currentItem === page) page.app.stack.pop()
+    }
+
+    function repeatLabel(mode) {
+        return mode === "RepeatAll" ? qsTr("All") : mode === "RepeatOne" ? qsTr("One") : qsTr("Off")
+    }
+
+    // Menu on a song: the queue, shuffle, repeat, going to the album or
+    // artist, stopping.
+    function musicMenu() {
+        const options = []
+        const actions = []
+        function add(title, detail, action) { options.push({ title: title, detail: detail }); actions.push(action) }
+        const item = playback.item
+        add(qsTr("Queue"), playback.queueLength > 0 ? (playback.queueIndex + 1) + " / " + playback.queueLength : "", () => {
+            const entries = playback.queue
+            page.app.menu.open(qsTr("Queue"), entries.map((e, i) => ({
+                title: (e.name || "…"), detail: e.artists || e.runtimeText || "", checked: i === playback.queueIndex
+            })), (i) => playback.playQueueIndex(i), "center", Math.max(0, playback.queueIndex))
+        })
+        add(qsTr("Shuffle"), playback.queueShuffled ? qsTr("On") : qsTr("Off"),
+            () => playback.queueShuffled = !playback.queueShuffled)
+        add(qsTr("Repeat"), repeatLabel(playback.repeatMode), () => {
+            const modes = ["RepeatNone", "RepeatAll", "RepeatOne"]
+            page.app.menu.open(qsTr("Repeat"), modes.map(m => ({ title: repeatLabel(m), checked: m === playback.repeatMode })),
+                               (i) => playback.repeatMode = modes[i])
+        })
+        if (item.albumId) add(qsTr("Go to album"), item.album || "", () => {
+            const album = { type: "MusicAlbum", id: item.albumId, name: item.album }
+            if (page.music) leaveMusic()
+            page.app.openItem(album, {})
+        })
+        if (item.artistId) add(qsTr("Go to artist"), item.albumArtist || item.artists || "", () => {
+            const artist = { type: "MusicArtist", id: item.artistId, name: item.albumArtist || item.artists }
+            if (page.music) leaveMusic()
+            page.app.openItem(artist, {})
+        })
+        add(qsTr("Audio offset"), audioOffset.label(playback.audioDelay), () => audioOffset.open())
+        add(qsTr("Stop"), "", () => playback.stop())
+        page.app.menu.open(qsTr("Now playing"), options, (i) => actions[i]())
+    }
+
     function trackMenu() {
+        if (page.audio) { page.musicMenu(); return }
         const options = []
         const actions = []
         const audio = playback.audioTracks
@@ -225,14 +273,17 @@ FocusScope {
     }
 
     Component.onCompleted: {
+        if (music) return
         if (shuffleSeriesId !== "") playback.shuffle(shuffleSeriesId, shuffleSeasonId)
+        else if (queue.length > 0) playback.playIds([itemId].concat(queue), 0, startSeconds)
         else if (startSeconds >= 0) playback.playAt(itemId, startSeconds)
         else playback.play(itemId, fromStart)
     }
     Component.onDestruction: if (playback.state === Playback.Playing || playback.state === Playback.Loading) playback.stop()
 
+    // Music off screen lets the screen sleep.
     ScreenInhibitor {
-        active: playback.state === Playback.Playing && !playback.paused
+        active: playback.state === Playback.Playing && !playback.paused && (!page.audio || page.visible)
     }
 
     Mpris {
@@ -240,11 +291,15 @@ FocusScope {
         enabled: !page.retired
         status: playback.state === Playback.Playing ? (playback.paused ? "Paused" : "Playing") : "Stopped"
         title: playback.subtitle !== "" && playback.item.type === "Episode" ? playback.subtitle : playback.title
-        subtitle: playback.item.type === "Episode" ? playback.title : ""
+        subtitle: playback.item.type === "Episode" ? playback.title : page.audio ? (playback.item.artists || "") : ""
+        album: page.audio ? (playback.item.album || "") : ""
+        trackNumber: page.audio && playback.item.indexNumber !== undefined ? playback.item.indexNumber : 0
         artUrl: playback.item.poster || ""
         duration: playback.duration
         position: playback.position
-        canGoNext: playback.nextItem.id !== undefined
+        canGoNext: page.hasNext
+        canGoPrevious: page.audio || playback.queueIndex > 0
+        onPreviousRequested: playback.playPrevious()
         onPlayRequested: playback.setPaused(false)
         onPauseRequested: playback.setPaused(true)
         onPlayPauseRequested: playback.togglePause()
@@ -258,7 +313,7 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         color: "black"
-        visible: !playback.videoShown
+        visible: !playback.videoShown && !page.audio
     }
 
     // Gone once retired, which frees its mpv.
@@ -267,6 +322,12 @@ FocusScope {
         anchors.fill: parent
         active: !page.retired
         sourceComponent: MpvVideo {}
+    }
+
+    NowPlaying {
+        anchors.fill: parent
+        visible: page.audio
+        playback: playback
     }
 
     Timer {
@@ -309,7 +370,7 @@ FocusScope {
 
     Text {
         anchors.centerIn: parent
-        visible: playback.state === Playback.Loading || playback.buffering
+        visible: (playback.state === Playback.Loading || playback.buffering) && !page.audio
         text: playback.state === Playback.Loading ? qsTr("Loading…") : qsTr("Buffering…")
         font.family: Theme.fontFamily
         font.pixelSize: Theme.rowFont
@@ -442,7 +503,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Theme.px(360)
-        visible: page.osdVisible && playback.state === Playback.Playing
+        visible: page.osdVisible && playback.state === Playback.Playing && !page.audio
 
         // The file's badges, and the ratings among the item's.
         readonly property var badges: (playback.item.mediaBadges || []).concat((playback.item.infoBadges || []).filter(
@@ -556,6 +617,7 @@ FocusScope {
         const step = EmberSettings.seekStepSeconds
         switch (event.key) {
         case Qt.Key_Back:
+            if (page.music) { page.leaveMusic(); break }
             if (page.showNext) { page.nextDismissed = true; break }
             if (page.showSkipIntro) { page.introDismissed = true; break }
             if (playback.state === Playback.Failed || playback.state === Playback.Idle) { page.close(); break }
@@ -563,7 +625,7 @@ FocusScope {
             break
         case Qt.Key_MediaStop:
             playback.stop()
-            if (playback.state !== Playback.Playing) page.close()
+            if (playback.state !== Playback.Playing && !page.music) page.close()
             break
         case Qt.Key_Return:
             if (page.showNext) page.startNext()
@@ -583,8 +645,11 @@ FocusScope {
             playback.setPaused(true)
             page.showOsd()
             break
-        case Qt.Key_Left:
         case Qt.Key_MediaPrevious:
+            if (page.audio) { playback.playPrevious(); break }
+            page.skip(-step)
+            break
+        case Qt.Key_Left:
         case Qt.Key_AudioRewind:
             page.skip(-step)
             break
@@ -593,17 +658,19 @@ FocusScope {
             page.skip(step)
             break
         case Qt.Key_MediaNext:
-            if (page.queue.length > 0) page.playFromQueue()
-            else if (playback.nextItem.id !== undefined) page.startNext()
-            else page.jumpChapter(1)
+            if (page.hasNext) page.startNext()
+            else if (!page.audio) page.jumpChapter(1)
             break
         case Qt.Key_Up:
         case Qt.Key_ChannelUp:
-            page.jumpChapter(1)
+            // Songs: Up is the previous one, as in a list.
+            if (page.audio) playback.playPrevious()
+            else page.jumpChapter(1)
             break
         case Qt.Key_Down:
         case Qt.Key_ChannelDown:
-            page.jumpChapter(-1)
+            if (page.audio) { if (page.hasNext) page.startNext() }
+            else page.jumpChapter(-1)
             break
         case Qt.Key_Menu:
             page.trackMenu()

@@ -76,7 +76,8 @@ def main():
         print(f"created user guest ({guest['Id']})")
 
     folders = {f["Name"] for f in request("GET", "/Library/VirtualFolders", token=token)}
-    for name, kind, path in (("Movies", "movies", "/media/movies"), ("Shows", "tvshows", "/media/shows")):
+    for name, kind, path in (("Movies", "movies", "/media/movies"), ("Shows", "tvshows", "/media/shows"),
+                             ("Music", "music", "/media/music")):
         if name not in folders:
             request("POST", "/Library/VirtualFolders",
                     {"LibraryOptions": {"PathInfos": [{"Path": path}]}},
@@ -103,9 +104,21 @@ def main():
                     query={"Name": "Blender Open Movies", "Ids": ",".join(blender)})
             print(f"created collection with {len(blender)} films")
 
+    # A music playlist that mixes the albums.
+    playlists = request("GET", "/Items", token=token,
+                        query={"userId": me["Id"], "IncludeItemTypes": "Playlist", "Recursive": "true"})["Items"]
+    if not any(p["Name"] == "Tone Mix" for p in playlists):
+        songs = request("GET", "/Items", token=token,
+                        query={"userId": me["Id"], "IncludeItemTypes": "Audio", "Recursive": "true",
+                               "SortBy": "SortName"})["Items"]
+        if songs:
+            request("POST", "/Playlists", {"Name": "Tone Mix", "Ids": [s["Id"] for s in songs[::2]],
+                                           "UserId": me["Id"], "MediaType": "Audio"}, token=token)
+            print(f"created playlist with {len(songs[::2])} songs")
+
     counts = request("GET", "/Items/Counts", token=token)
     print(f"library: {counts.get('MovieCount')} movies, {counts.get('SeriesCount')} series, "
-          f"{counts.get('EpisodeCount')} episodes")
+          f"{counts.get('EpisodeCount')} episodes, {counts.get('AlbumCount')} albums, {counts.get('SongCount')} songs")
 
 
 if __name__ == "__main__":

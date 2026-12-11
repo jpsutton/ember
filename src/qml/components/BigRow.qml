@@ -22,7 +22,9 @@ Item {
         id: thumb
         x: Theme.px(14)
         anchors.verticalCenter: parent.verticalCenter
-        width: Theme.px(60)
+        // Music covers and artist photos are square.
+        readonly property bool square: ["Audio", "MusicAlbum", "MusicArtist", "Playlist"].indexOf(row.item.type) >= 0
+        width: square ? Theme.px(90) : Theme.px(60)
         height: Theme.px(90)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
@@ -49,8 +51,10 @@ Item {
         Text {
             width: parent.width
             elide: Text.ElideRight
-            text: [row.item.year, row.item.runtimeText, row.item.communityRating ? "★ " + row.item.communityRating : "",
-                   row.item.officialRating].filter(s => s).join("  ·  ")
+            text: (row.item.type === "Audio" ? [row.item.artists, row.item.album, row.item.runtimeText]
+                   : row.item.type === "MusicAlbum" ? [row.item.albumArtist, row.item.year, row.item.runtimeText]
+                   : [row.item.year, row.item.runtimeText, row.item.communityRating ? "★ " + row.item.communityRating : "",
+                      row.item.officialRating]).filter(s => s).join("  ·  ")
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallFont
             color: row.current ? Theme.highlightText : Theme.dim

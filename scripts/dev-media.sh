@@ -1,13 +1,15 @@
 #!/bin/sh
 # Generates a small fake media library for development: short test-pattern
 # clips named after real open or public-domain films and shows, so Jellyfin
-# finds their metadata and artwork. Total size is a few hundred MB.
+# finds their metadata and artwork. Total size is a few hundred MB. A small
+# music library comes with them: made-up artists and albums of tones, tagged
+# and with covers, in FLAC (24-bit 96 kHz), MP3 and AAC.
 #
 # Usage: scripts/dev-media.sh [DIR]   (default: ~/.cache/ember-dev/media)
 set -eu
 
 dir=${1:-${EMBER_DEV_DIR:-$HOME/.cache/ember-dev}/media}
-mkdir -p "$dir/movies" "$dir/shows"
+mkdir -p "$dir/movies" "$dir/shows" "$dir/music"
 
 # clip OUTPUT SECONDS SIZE TITLE [extra ffmpeg output options...]
 clip() {
@@ -74,5 +76,60 @@ for n in 1 2 3 4 5; do episode "The Twilight Zone" 1959 1 "$n"; done
 for n in 1 2 3; do episode "The Twilight Zone" 1959 2 "$n"; done
 for n in 1 2 3; do episode "Sherlock Holmes" 1954 1 "$n"; done
 for n in 1 2; do episode "The Beverly Hillbillies" 1962 1 "$n"; done
+
+# cover DIR TITLE: a cover.jpg for an album folder.
+cover() {
+  [ -e "$1/cover.jpg" ] && return 0
+  mkdir -p "$1"
+  ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "testsrc2=size=600x600,drawtext=text='$2':fontcolor=white:fontsize=48:x=(w-tw)/2:y=(h-th)/2:box=1:boxcolor=black@0.6" \
+    -frames:v 1 "$1/cover.jpg"
+}
+
+# song FILE SECONDS FREQUENCY ARTIST ALBUM_ARTIST ALBUM YEAR TRACK DISC TITLE [codec options...]
+# Each song is a steady tone, so a gap between two songs is easy to hear.
+song() {
+  out=$1 secs=$2 freq=$3 artist=$4 album_artist=$5 album=$6 year=$7 track=$8 disc=$9
+  shift 9
+  title=$1
+  shift
+  [ -e "$out" ] && return 0
+  mkdir -p "$(dirname "$out")"
+  echo "making $out"
+  ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "sine=frequency=$freq:sample_rate=96000,volume=0.08" -t "$secs" \
+    -metadata title="$title" -metadata artist="$artist" -metadata album_artist="$album_artist" \
+    -metadata album="$album" -metadata date="$year" -metadata track="$track" -metadata disc="$disc" \
+    -metadata genre="Electronic" "$@" "$out.part.${out##*.}"
+  mv "$out.part.${out##*.}" "$out"
+}
+
+flac="-c:a flac -sample_fmt s32 -ar 96000"
+mp3="-c:a libmp3lame -b:a 192k -ar 44100"
+aac="-c:a aac -b:a 192k -ar 48000"
+
+a="$dir/music/Ember Test Band/First Light (2020)"
+cover "$a" "First Light"
+n=1
+for t in "Dawn:262" "Morning:294" "Noon:330" "Evening:349"; do
+  song "$a/0$n - ${t%%:*}.flac" 40 "${t##*:}" "Ember Test Band" "Ember Test Band" "First Light" 2020 "$n" 1 "${t%%:*}" $flac
+  n=$((n + 1))
+done
+
+a="$dir/music/Ember Test Band/Second Wind (2022)"
+cover "$a" "Second Wind"
+n=1
+for t in "Gust:392" "Breeze:440" "Calm:494"; do
+  song "$a/0$n - ${t%%:*}.mp3" 35 "${t##*:}" "Ember Test Band" "Ember Test Band" "Second Wind" 2022 "$n" 1 "${t%%:*}" $mp3
+  n=$((n + 1))
+done
+
+# Two discs, and a song with a guest artist.
+a="$dir/music/Quiet Static/Night Signals (2019)"
+cover "$a" "Night Signals"
+song "$a/Disc 1/01 - Carrier.m4a" 30 220 "Quiet Static" "Quiet Static" "Night Signals" 2019 1 1 "Carrier" $aac
+song "$a/Disc 1/02 - Sideband.m4a" 30 247 "Quiet Static; Ember Test Band" "Quiet Static" "Night Signals" 2019 2 1 "Sideband" $aac
+song "$a/Disc 2/01 - Beacon.m4a" 30 277 "Quiet Static" "Quiet Static" "Night Signals" 2019 1 2 "Beacon" $aac
+song "$a/Disc 2/02 - Static.m4a" 30 311 "Quiet Static" "Quiet Static" "Night Signals" 2019 2 2 "Static" $aac
 
 du -sh "$dir"

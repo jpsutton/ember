@@ -31,11 +31,15 @@ QVariantMap MprisPlayerAdaptor::metadata() const {
                   {QStringLiteral("mpris:length"), qlonglong(mpris_->duration() * 1e6)}};
   if (!mpris_->subtitle().isEmpty()) map.insert(QStringLiteral("xesam:artist"), QStringList{mpris_->subtitle()});
   if (!mpris_->artUrl().isEmpty()) map.insert(QStringLiteral("mpris:artUrl"), mpris_->artUrl());
+  if (!mpris_->album().isEmpty()) map.insert(QStringLiteral("xesam:album"), mpris_->album());
+  if (mpris_->trackNumber() > 0) map.insert(QStringLiteral("xesam:trackNumber"), mpris_->trackNumber());
   return map;
 }
 
 qlonglong MprisPlayerAdaptor::position() const { return qlonglong(mpris_->position() * 1e6); }
 bool MprisPlayerAdaptor::canGoNext() const { return mpris_->canGoNext(); }
+bool MprisPlayerAdaptor::canGoPrevious() const { return mpris_->canGoPrevious(); }
+void MprisPlayerAdaptor::Previous() { emit mpris_->previousRequested(); }
 bool MprisPlayerAdaptor::canControl() const { return mpris_->status() != QLatin1String("Stopped"); }
 void MprisPlayerAdaptor::Next() { emit mpris_->nextRequested(); }
 void MprisPlayerAdaptor::Pause() { emit mpris_->pauseRequested(); }
@@ -86,6 +90,7 @@ void Mpris::publishChanges(const QStringList& properties) {
     if (name == QLatin1String("PlaybackStatus")) changed.insert(name, player_->playbackStatus());
     if (name == QLatin1String("Metadata")) changed.insert(name, player_->metadata());
     if (name == QLatin1String("CanGoNext")) changed.insert(name, player_->canGoNext());
+    if (name == QLatin1String("CanGoPrevious")) changed.insert(name, player_->canGoPrevious());
     if (name == QLatin1String("CanControl")) {
       for (const char* control : {"CanPlay", "CanPause", "CanSeek", "CanControl"}) {
         changed.insert(QString::fromLatin1(control), player_->canControl());
@@ -124,6 +129,27 @@ void Mpris::setArtUrl(const QString& v) {
   art_url_ = v;
   emit changed();
   publishChanges({QStringLiteral("Metadata")});
+}
+
+void Mpris::setAlbum(const QString& v) {
+  if (v == album_) return;
+  album_ = v;
+  emit changed();
+  publishChanges({QStringLiteral("Metadata")});
+}
+
+void Mpris::setTrackNumber(int v) {
+  if (v == track_number_) return;
+  track_number_ = v;
+  emit changed();
+  publishChanges({QStringLiteral("Metadata")});
+}
+
+void Mpris::setCanGoPrevious(bool v) {
+  if (v == can_go_previous_) return;
+  can_go_previous_ = v;
+  emit changed();
+  publishChanges({QStringLiteral("CanGoPrevious")});
 }
 
 void Mpris::setDuration(double v) {

@@ -7,6 +7,7 @@ import Ember
 // and the cast.
 FocusScope {
     id: page
+    objectName: "info"
 
     property var app
     property string itemId
@@ -24,6 +25,15 @@ FocusScope {
 
     readonly property var buttons: {
         const list = []
+        if (page.app.isMusic(item)) {
+            list.push({ title: qsTr("Play"), action: "playMusic" })
+            if (item.mediaType !== "Audio") {
+                list.push({ title: qsTr("Shuffle"), action: "shuffleMusic" })
+                list.push({ title: item.type === "MusicArtist" ? qsTr("Albums") : qsTr("Songs"), action: "open" })
+            }
+            if (page.app.musicActive) list.push({ title: qsTr("Add to queue"), action: "queueMusic" })
+            return list
+        }
         if (item.playable) {
             list.push({ title: item.status === "inProgress" ? qsTr("Resume") : qsTr("Play"), action: "play" })
             if (item.status === "inProgress") list.push({ title: qsTr("From beginning"), action: "restart" })
@@ -42,6 +52,9 @@ FocusScope {
         case "restart": returning = true; page.app.play(item, true); break
         case "open": page.app.openItem(item, page.context); break
         case "played": details.setPlayed(!item.played); break
+        case "playMusic": page.app.playMusic(item, false); break
+        case "shuffleMusic": page.app.playMusic(item, true); break
+        case "queueMusic": page.app.queueMusic(item, false); break
         }
     }
 

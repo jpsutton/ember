@@ -22,8 +22,13 @@ details, and everything done with a TV remote.
   not weeks later when it officially airs.
 - Remembers where you stopped, skips intros, and offers the next episode
   when one ends.
-- Works with the Jellyfin app on your phone: send a video to the TV, or use
-  the phone as a remote.
+- Plays music: browse by genre, artist and album, or by song, year or
+  playlist, play
+  or shuffle an album, an artist or the whole library, and queue more while
+  it plays. Songs run into each other without a gap, and the music keeps
+  playing while you browse.
+- Works with the Jellyfin app on your phone: send a video or music to the
+  TV, or use the phone as a remote.
 
 ## Screenshots
 
@@ -88,6 +93,22 @@ down) show other channels' programmes, and OK switches to the one shown.
 Left and Right skip within the last few minutes, pause works too, and Menu
 offers favourites and "Back to live". The Guide button on the remote opens
 Live TV from anywhere.
+
+**Music.** All music libraries share one Music entry on the home menu.
+OK on it goes Library → Genre → Artist → Album → songs; with one music
+library, it starts at the genres, and "All genres" lists every artist.
+Left on Music offers albums, artists, songs, recently added and played,
+favourites, years, playlists and Shuffle all (with several music libraries,
+pick the library first). OK on a song plays its list from there. Menu on an album, artist
+or playlist offers Play, Shuffle, and (while music plays) Play next and Add
+to queue. The Now playing screen shows the cover and what comes next:
+
+- OK pauses, Left and Right skip within the song.
+- Up and Down go to the previous and next song.
+- Menu shows the queue (pick a song to jump to it), shuffle, repeat, and
+  going to the album or the artist.
+- Back goes back to browsing with the music still playing. Now playing on
+  the home menu, or in a list's view options, returns to it.
 
 **Typing.** Text fields take typing from a keyboard, or from your phone
 through KDE Connect. With the remote, press Right in a field to reach

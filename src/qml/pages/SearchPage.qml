@@ -12,7 +12,7 @@ FocusScope {
     ItemListModel {
         id: results
         mode: "search"
-        includeTypes: "Movie,Series,Episode,BoxSet"
+        includeTypes: "Movie,Series,Episode,BoxSet,MusicAlbum,Audio"
     }
 
     Timer {
@@ -62,7 +62,10 @@ FocusScope {
                 current: ListView.isCurrentItem && list.activeFocus
                 title: item.type === "Episode" ? item.seriesName + " · " + item.name : item.name
                 label2: item.type === "Episode" ? item.episodeLabel : (item.type === "Series" ? qsTr("Show")
-                        : item.type === "BoxSet" ? qsTr("Collection") : (item.year ? String(item.year) : ""))
+                        : item.type === "BoxSet" ? qsTr("Collection")
+                        : item.type === "MusicAlbum" ? qsTr("Album") + (item.albumArtist ? " · " + item.albumArtist : "")
+                        : item.type === "Audio" ? qsTr("Song") + (item.artists ? " · " + item.artists : "")
+                        : (item.year ? String(item.year) : ""))
                 status: item.status
                 unplayedCount: item.unplayedCount
                 progress: item.playedPercentage

@@ -24,6 +24,7 @@ qt_add_qml_module(ember_lib
     qml/components/ListScrollBar.qml
     qml/components/MediaBadge.qml
     qml/components/MenuList.qml
+    qml/components/NowPlaying.qml
     qml/components/PopupMenu.qml
     qml/components/SkipReadout.qml
     qml/components/StatusIcon.qml

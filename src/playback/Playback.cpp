@@ -115,6 +115,11 @@ void Playback::setVideo(MpvVideo* video) {
     // the compositor's deadline every ~17 s, a few seconds of stutter each.
     // Without a known refresh rate mpv falls back to audio timing.
     video_->setOption(QStringLiteral("video-sync"), QStringLiteral("display-resample"));
+    // Songs run into each other: the next one is appended to the playlist
+    // (see armGapless) and opened ahead of time.
+    video_->setOption(QStringLiteral("gapless-audio"), QStringLiteral("weak"));
+    video_->setOption(QStringLiteral("prefetch-playlist"), true);
+    if (repeat_mode_ == QLatin1String("RepeatOne")) video_->setOption(QStringLiteral("loop-file"), QStringLiteral("inf"));
     if (CouchboxConfig().fastScaling()) {
       // couchbox's profile for weak GPUs: cheap scalers, no dithering.
       for (const auto& [name, value] :
@@ -158,6 +163,15 @@ QString Playback::title() const {
 }
 
 QString Playback::subtitle() const {
+  if (music_) {
+    // Artist · album.
+    QStringList parts;
+    for (const char* key : {"artists", "album"}) {
+      const QString part = item_.value(QLatin1String(key)).toString();
+      if (!part.isEmpty()) parts.append(part);
+    }
+    return parts.join(QStringLiteral(" · "));
+  }
   if (item_.value(QStringLiteral("type")).toString() == QLatin1String("Episode")) {
     return item_.value(QStringLiteral("episodeLabel")).toString() + QStringLiteral(" · ") +
            item_.value(QStringLiteral("name")).toString();
@@ -180,18 +194,404 @@ void Playback::setError(const QString& error) {
 
 void Playback::play(const QString& item_id, bool from_start) {
   stopShuffle();
+  setQueue({item_id}, 0);
   live_retried_ = false;
   playTask(item_id, from_start, -1, ++generation_);
 }
 
 void Playback::playAt(const QString& item_id, double seconds) {
   stopShuffle();
+  setQueue({item_id}, 0);
   playTask(item_id, false, std::max(0.0, seconds), ++generation_);
 }
 
 void Playback::shuffle(const QString& series_id, const QString& season_id) {
   stopShuffle();
+  setQueue({}, -1);
   shuffleTask(series_id, season_id, ++generation_);
+}
+
+// ---- The play queue ----
+
+QVariantList Playback::queue() const {
+  QVariantList list;
+  list.reserve(queue_ids_.size());
+  for (const QString& id : queue_ids_) {
+    const auto it = queue_info_.constFind(id);
+    list.append(it != queue_info_.constEnd() ? *it : QVariantMap{{QStringLiteral("id"), id}});
+  }
+  return list;
+}
+
+int Playback::nextQueueIndex() const {
+  if (queue_index_ < 0 || queue_ids_.isEmpty()) return -1;
+  if (queue_index_ + 1 < queue_ids_.size()) return queue_index_ + 1;
+  return repeat_mode_ == QLatin1String("RepeatAll") ? 0 : -1;
+}
+
+void Playback::setQueue(const QStringList& ids, int index) {
+  ++queue_generation_;
+  queue_ids_ = ids;
+  queue_unshuffled_ = ids;
+  queue_shuffled_ = false;
+  queue_index_ = ids.isEmpty() ? -1 : std::clamp(index, 0, int(ids.size()) - 1);
+  queue_info_.clear();
+  emit queueChanged();
+  if (ids.size() > 1) loadQueueInfo(queue_generation_);
+}
+
+void Playback::playQueueEntry(int index, bool from_start, double start_seconds) {
+  if (index < 0 || index >= queue_ids_.size()) return;
+  stopShuffle();
+  queue_index_ = index;
+  emit queueChanged();
+  live_retried_ = false;
+  playTask(queue_ids_.at(index), from_start, start_seconds, ++generation_);
+}
+
+void Playback::playIds(const QStringList& ids, int start_index, double start_seconds) {
+  if (ids.isEmpty()) return;
+  stopShuffle();
+  setQueue(ids, start_index);
+  playQueueEntry(queue_index_, false, start_seconds >= 0 ? start_seconds : -1);
+}
+
+void Playback::playQueueIndex(int index) { playQueueEntry(index, true); }
+
+void Playback::playPrevious() {
+  // As on a CD player: back to the start, unless the item only just began.
+  if (position_ > 3 || queue_index_ <= 0) {
+    if (queue_index_ <= 0 && repeat_mode_ == QLatin1String("RepeatAll") && position_ <= 3 && queue_ids_.size() > 1) {
+      playQueueEntry(int(queue_ids_.size()) - 1, true);
+      return;
+    }
+    seekTo(0);
+    return;
+  }
+  playQueueEntry(queue_index_ - 1, true);
+}
+
+QVariantMap Playback::MusicRequest(const QVariantMap& item, const QString& user_id) {
+  const QString type = item.value(QStringLiteral("type")).toString();
+  const QString id = item.value(QStringLiteral("id")).toString();
+  QUrlQuery query;
+  query.addQueryItem(QStringLiteral("userId"), user_id);
+  QString path = QStringLiteral("/Items");
+  const QString album_order = QStringLiteral("ParentIndexNumber,IndexNumber,SortName");
+  if (type == QLatin1String("Audio")) {
+    query.addQueryItem(QStringLiteral("Ids"), id);
+  } else if (type == QLatin1String("MusicAlbum")) {
+    query.addQueryItem(QStringLiteral("ParentId"), id);
+    query.addQueryItem(QStringLiteral("SortBy"), album_order);
+  } else if (type == QLatin1String("MusicArtist")) {
+    query.addQueryItem(QStringLiteral("ArtistIds"), id);
+    query.addQueryItem(QStringLiteral("SortBy"), QStringLiteral("ProductionYear,Album,") + album_order);
+  } else if (type == QLatin1String("MusicGenre")) {
+    query.addQueryItem(QStringLiteral("GenreIds"), id);
+    const QString library = item.value(QStringLiteral("libraryId")).toString();
+    if (!library.isEmpty()) query.addQueryItem(QStringLiteral("ParentId"), library);
+    query.addQueryItem(QStringLiteral("SortBy"), QStringLiteral("AlbumArtist,Album,") + album_order);
+  } else if (type == QLatin1String("Playlist")) {
+    path = QStringLiteral("/Playlists/%1/Items").arg(id);
+  } else if (item.value(QStringLiteral("collectionType")).toString() == QLatin1String("music") ||
+             type == QLatin1String("AllGenres")) {
+    // A music library, or its "All genres" row.
+    query.addQueryItem(QStringLiteral("ParentId"),
+                       type == QLatin1String("AllGenres") ? item.value(QStringLiteral("libraryId")).toString() : id);
+    query.addQueryItem(QStringLiteral("SortBy"), QStringLiteral("AlbumArtist,Album,") + album_order);
+  } else {
+    return {};
+  }
+  if (path == QLatin1String("/Items")) {
+    query.addQueryItem(QStringLiteral("IncludeItemTypes"), QStringLiteral("Audio"));
+    query.addQueryItem(QStringLiteral("Recursive"), QStringLiteral("true"));
+  }
+  return {{QStringLiteral("path"), path}, {QStringLiteral("query"), query.toString(QUrl::FullyEncoded)}};
+}
+
+void Playback::playRequest(const QVariantMap& request, const QString& start_id, bool shuffle) {
+  if (request.isEmpty()) return;
+  stopShuffle();
+  ++queue_generation_;
+  ++generation_;
+  setError(QString());
+  setState(State::Loading);
+  playRequestTask(request, start_id, shuffle, queue_generation_);
+}
+
+void Playback::playMusic(const QVariantMap& item, bool shuffle) {
+  playRequest(MusicRequest(item, Session::instance()->userId()), QString(), shuffle);
+}
+
+namespace {
+
+// The most entries a queue takes from one request.
+constexpr int kQueueLimit = 2000;
+
+// The ids a queue request returns, in order.
+QCoro::Task<QStringList> FetchIds(QVariantMap request, QString* error) {
+  Session* session = Session::instance();
+  QUrlQuery query(request.value(QStringLiteral("query")).toString());
+  query.removeAllQueryItems(QStringLiteral("StartIndex"));
+  query.removeAllQueryItems(QStringLiteral("Limit"));
+  query.addQueryItem(QStringLiteral("Limit"), QString::number(kQueueLimit));
+  query.addQueryItem(QStringLiteral("EnableImages"), QStringLiteral("false"));
+  query.addQueryItem(QStringLiteral("EnableUserData"), QStringLiteral("false"));
+  const Reply reply = co_await session->api()->get(request.value(QStringLiteral("path")).toString(), query);
+  QStringList ids;
+  if (!reply.ok()) {
+    if (error) *error = reply.error;
+    co_return ids;
+  }
+  for (const QJsonValue& value : reply.object().value(QStringLiteral("Items")).toArray()) {
+    const QJsonObject item = value.toObject();
+    // Folders (a playlist of albums) are left out; only what plays.
+    if (jellyfin::IsPlayable(item)) ids.append(Str(item, "Id"));
+  }
+  co_return ids;
+}
+
+}  // namespace
+
+QCoro::Task<> Playback::playRequestTask(QVariantMap request, QString start_id, bool shuffle, quint64 queue_generation) {
+  QPointer<Playback> self(this);
+  QString error;
+  const QStringList ids = co_await FetchIds(request, &error);
+  if (!self || queue_generation != queue_generation_) co_return;
+  if (ids.isEmpty()) {
+    setError(error.isEmpty() ? tr("There is nothing to play here.") : tr("Could not load the songs (%1).").arg(error));
+    setState(State::Failed);
+    co_return;
+  }
+  QStringList order = ids;
+  int start = std::max(0, int(ids.indexOf(start_id)));
+  if (shuffle) {
+    // The chosen song first (if any), the rest in random order.
+    QString first;
+    if (!start_id.isEmpty() && ids.contains(start_id)) {
+      first = start_id;
+      order.removeOne(first);
+    }
+    std::shuffle(order.begin(), order.end(), *QRandomGenerator::global());
+    if (!first.isEmpty()) order.prepend(first);
+    start = 0;
+  }
+  setQueue(order, start);
+  if (shuffle) {
+    queue_unshuffled_ = ids;
+    queue_shuffled_ = true;
+    emit queueChanged();
+  }
+  playQueueEntry(queue_index_, true);
+}
+
+void Playback::enqueueIds(const QStringList& ids, bool next) {
+  if (ids.isEmpty()) return;
+  if (queue_ids_.isEmpty() || state_ == State::Idle || state_ == State::Ended || state_ == State::Failed) {
+    playIds(ids, 0, -1);
+    return;
+  }
+  const int at = next ? queue_index_ + 1 : int(queue_ids_.size());
+  for (int i = 0; i < ids.size(); ++i) queue_ids_.insert(at + i, ids.at(i));
+  queue_unshuffled_.append(ids);
+  emit queueChanged();
+  loadQueueInfo(queue_generation_);
+  // What comes next may have changed.
+  disarmGapless();
+  next_item_.clear();
+  emit nextItemChanged();
+  loadNextItem(item_json_, generation_);
+}
+
+void Playback::enqueueMusic(const QVariantMap& item, bool next) {
+  const QVariantMap request = MusicRequest(item, Session::instance()->userId());
+  if (request.isEmpty()) return;
+  enqueueRequestTask(request, next, queue_generation_);
+}
+
+QCoro::Task<> Playback::enqueueRequestTask(QVariantMap request, bool next, quint64 queue_generation) {
+  QPointer<Playback> self(this);
+  const QStringList ids = co_await FetchIds(request, nullptr);
+  if (!self || queue_generation != queue_generation_) co_return;
+  enqueueIds(ids, next);
+}
+
+QCoro::Task<> Playback::loadQueueInfo(quint64 queue_generation) {
+  QPointer<Playback> self(this);
+  Session* session = Session::instance();
+  QStringList missing;
+  for (const QString& id : queue_ids_) {
+    if (!queue_info_.contains(id) && !missing.contains(id)) missing.append(id);
+  }
+  // A hundred ids to a request keeps the URL short.
+  for (qsizetype from = 0; from < missing.size(); from += 100) {
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("userId"), session->userId());
+    query.addQueryItem(QStringLiteral("Ids"), missing.mid(from, 100).join(QLatin1Char(',')));
+    query.addQueryItem(QStringLiteral("EnableImageTypes"), QStringLiteral("Primary"));
+    query.addQueryItem(QStringLiteral("ImageTypeLimit"), QStringLiteral("1"));
+    const Reply reply = co_await session->api()->get(QStringLiteral("/Items"), query);
+    if (!self || queue_generation != queue_generation_) co_return;
+    if (!reply.ok()) co_return;
+    for (const QJsonValue& value : reply.object().value(QStringLiteral("Items")).toArray()) {
+      const QJsonObject item = value.toObject();
+      queue_info_.insert(Str(item, "Id"), jellyfin::ItemToVariant(item, session->api()));
+    }
+    emit queueChanged();
+  }
+}
+
+void Playback::setRepeatMode(const QString& mode) {
+  const QString value = mode == QLatin1String("RepeatAll") || mode == QLatin1String("RepeatOne") ? mode
+                                                                                                  : QStringLiteral("RepeatNone");
+  if (value == repeat_mode_) return;
+  repeat_mode_ = value;
+  // Repeating one item is mpv's own loop; it never reaches the end.
+  if (video_) video_->setOption(QStringLiteral("loop-file"), value == QLatin1String("RepeatOne") ? QStringLiteral("inf") : QStringLiteral("no"));
+  emit repeatModeChanged();
+  disarmGapless();
+  if (!item_json_.isEmpty() && state_ != State::Idle) {
+    next_item_.clear();
+    emit nextItemChanged();
+    loadNextItem(item_json_, generation_);
+  }
+  if (started_reported_ && session_open_) report(QStringLiteral("Progress"));
+}
+
+void Playback::setQueueShuffled(bool shuffled) {
+  if (shuffled == queue_shuffled_) return;
+  queue_shuffled_ = shuffled;
+  if (queue_index_ >= 0 && queue_ids_.size() > 1) {
+    const QString current = queue_ids_.at(queue_index_);
+    if (shuffled) {
+      // The playing entry first, everything else after it in random order.
+      queue_unshuffled_ = queue_ids_;
+      QStringList rest = queue_ids_;
+      rest.removeAt(queue_index_);
+      std::shuffle(rest.begin(), rest.end(), *QRandomGenerator::global());
+      rest.prepend(current);
+      queue_ids_ = rest;
+      queue_index_ = 0;
+    } else {
+      queue_ids_ = queue_unshuffled_;
+      queue_index_ = std::max(0, int(queue_ids_.indexOf(current)));
+    }
+    disarmGapless();
+    next_item_.clear();
+    emit nextItemChanged();
+    loadNextItem(item_json_, generation_);
+  }
+  emit queueChanged();
+  if (started_reported_ && session_open_) report(QStringLiteral("Progress"));
+}
+
+// ---- Gapless songs ----
+
+void Playback::armGapless() {
+  // queue_index is set while arming (>= 0) and after a failed try (-2).
+  if (!music_ || !video_ || !session_open_ || !started_reported_ || gapless_.queue_index != -1) return;
+  if (repeat_mode_ == QLatin1String("RepeatOne")) return;
+  const int next = nextQueueIndex();
+  if (next < 0 || next_item_.isEmpty() || next_item_.value(QStringLiteral("id")).toString() != queue_ids_.at(next)) return;
+  if (next_item_.value(QStringLiteral("mediaType")).toString() != QLatin1String("Audio")) return;
+  gapless_.queue_index = next;
+  armGaplessTask(next, gapless_serial_);
+}
+
+QCoro::Task<> Playback::armGaplessTask(int queue_index, quint64 serial) {
+  QPointer<Playback> self(this);
+  Session* session = Session::instance();
+  const QString item_id = queue_ids_.at(queue_index);
+  QUrlQuery query;
+  query.addQueryItem(QStringLiteral("userId"), session->userId());
+  query.addQueryItem(QStringLiteral("Fields"), jellyfin::ListFields() + QStringLiteral(",MediaSources,Chapters"));
+  const Reply reply = co_await session->api()->get(QStringLiteral("/Items/%1").arg(item_id), query);
+  if (!self || serial != gapless_serial_ || gapless_.queue_index != queue_index) co_return;
+  if (!reply.ok()) {
+    // Left to the ordinary way: the song starts when this one ends.
+    gapless_ = Gapless();
+    gapless_.queue_index = -2;  // not again for this song
+    co_return;
+  }
+  const QJsonObject item = reply.object();
+  const StreamResult result = co_await requestStream(item_id, true, 0, QString(), -1, -2);
+  if (!self || serial != gapless_serial_ || gapless_.queue_index != queue_index) co_return;
+  if (!result.ok || !video_ || !session_open_) {
+    gapless_ = Gapless();
+    gapless_.queue_index = -2;
+    co_return;
+  }
+  gapless_.armed = true;
+  gapless_.item = item;
+  gapless_.stream = result.stream;
+  const QString title = Str(item, "Name");
+  video_->command({QStringLiteral("loadfile"), result.stream.url, QStringLiteral("append"), QStringLiteral("-1"),
+                   QStringLiteral("vid=no,force-media-title=%1").arg(QString(title).remove(QLatin1Char(',')))});
+  qCInfo(lcPlayback).noquote() << "queued next song gaplessly:" << title << "by" << result.stream.method;
+}
+
+void Playback::disarmGapless() {
+  ++gapless_serial_;
+  if (gapless_.armed && video_) video_->command({QStringLiteral("playlist-clear")});
+  gapless_ = Gapless();
+}
+
+void Playback::adoptGapless() {
+  const Gapless next = gapless_;
+  gapless_ = Gapless();
+  ++gapless_serial_;
+  progress_timer_.stop();
+  if (session_open_) {
+    // The song before ran to its end.
+    position_ = std::max(position_, duration_);
+    report(QStringLiteral("Stopped"));
+  }
+  ++generation_;
+  resetForItem();
+  item_json_ = next.item;
+  item_ = jellyfin::ItemToVariant(item_json_, Session::instance()->api());
+  music_ = true;
+  live_ = false;
+  chapters_.clear();
+  queue_index_ = next.queue_index;
+  emit queueChanged();
+  emit itemChanged();
+  stream_ = next.stream;
+  play_method_ = stream_.method;
+  emit streamChanged();
+  audio_index_ = -1;
+  subtitle_index_ = -2;
+  chooseDefaultTracks();
+  start_seconds_ = 0;
+  session_open_ = true;
+  // The song before is still the playlist's first entry.
+  if (video_) video_->command({QStringLiteral("playlist-remove"), QStringLiteral("0")});
+  qCInfo(lcPlayback).noquote() << "playing" << item_.value(QStringLiteral("name")).toString() << "gaplessly";
+  loadNextItem(item_json_, generation_);
+}
+
+void Playback::resetForItem() {
+  setError(QString());
+  setState(State::Loading);
+  stream_ = Stream();
+  started_reported_ = false;
+  file_loaded_ = false;
+  if (video_shown_) {
+    video_shown_ = false;
+    emit videoShownChanged();
+  }
+  position_ = 0;
+  duration_ = 0;
+  emit positionChanged();
+  emit durationChanged();
+  if (video_aspect_ != 0) {
+    video_aspect_ = 0;
+    emit videoAspectChanged();
+  }
+  intro_start_ = intro_end_ = credits_start_ = -1;
+  emit segmentsChanged();
+  next_item_.clear();
+  emit nextItemChanged();
 }
 
 void Playback::stopShuffle() {
@@ -251,7 +651,7 @@ QCoro::Task<> Playback::playTask(QString item_id, bool from_start, double start_
     if (!self) co_return;
     if (!unstarted_live.isEmpty()) co_await closeLiveStream(unstarted_live);
     if (!self) co_return;
-    if (finished_previous && !previous.isEmpty()) {
+    if (finished_previous && !previous.isEmpty() && !music_) {
       // Moving on from Up Next means the episode was watched, even when the
       // credits started before the server's 90 % mark.
       Session* session = Session::instance();
@@ -265,27 +665,8 @@ QCoro::Task<> Playback::playTask(QString item_id, bool from_start, double start_
     }
   }
   if (generation != generation_) co_return;
-  setError(QString());
-  setState(State::Loading);
-  stream_ = Stream();
-  started_reported_ = false;
-  file_loaded_ = false;
-  if (video_shown_) {
-    video_shown_ = false;
-    emit videoShownChanged();
-  }
-  position_ = 0;
-  duration_ = 0;
-  emit positionChanged();
-  emit durationChanged();
-  if (video_aspect_ != 0) {
-    video_aspect_ = 0;
-    emit videoAspectChanged();
-  }
-  intro_start_ = intro_end_ = credits_start_ = -1;
-  emit segmentsChanged();
-  next_item_.clear();
-  emit nextItemChanged();
+  disarmGapless();
+  resetForItem();
 
   Session* session = Session::instance();
   ApiClient* api = session->api();
@@ -302,6 +683,7 @@ QCoro::Task<> Playback::playTask(QString item_id, bool from_start, double start_
   item_json_ = reply.object();
   item_ = jellyfin::ItemToVariant(item_json_, api);
   live_ = Str(item_json_, "Type") == QLatin1String("TvChannel");
+  music_ = Str(item_json_, "MediaType") == QLatin1String("Audio");
   live_started_ms_ = QDateTime::currentMSecsSinceEpoch();
   seekable_start_ = live_edge_ = live_gap_ = 0;
   shifted_ = false;
@@ -317,8 +699,8 @@ QCoro::Task<> Playback::playTask(QString item_id, bool from_start, double start_
   emit itemChanged();
 
   const qint64 saved = item_json_.value(QStringLiteral("UserData")).toObject().value(QStringLiteral("PlaybackPositionTicks")).toInteger();
-  // A channel has no position to resume.
-  start_seconds_ = live_ ? 0 : start_seconds >= 0 ? start_seconds : from_start ? 0 : Seconds(saved);
+  // A channel has no position to resume, and a song starts from the top.
+  start_seconds_ = live_ ? 0 : start_seconds >= 0 ? start_seconds : (from_start || music_) ? 0 : Seconds(saved);
   audio_index_ = -1;
   subtitle_index_ = -2;  // not chosen yet
   if (!co_await negotiate(start_seconds_, generation)) co_return;
@@ -326,7 +708,7 @@ QCoro::Task<> Playback::playTask(QString item_id, bool from_start, double start_
   chooseDefaultTracks();
   loadStream(start_seconds_);
   if (live_) co_return;
-  loadSegments(item_id, generation);
+  if (!music_) loadSegments(item_id, generation);
   loadNextItem(item_json_, generation);
 }
 
@@ -363,10 +745,16 @@ QJsonObject Playback::deviceProfile() const {
       {QStringLiteral("Name"), QStringLiteral("Ember")},
       {QStringLiteral("MaxStreamingBitrate"), bitrate},
       {QStringLiteral("MaxStaticBitrate"), bitrate},
+      // Video first: CanDirectStreamLive reads the first profile.
       {QStringLiteral("DirectPlayProfiles"),
        QJsonArray{QJsonObject{{QStringLiteral("Type"), QStringLiteral("Video")},
                               {QStringLiteral("Container"), QStringLiteral("mp4,m4v,mkv,webm,mov,ts,mpegts,avi,ogg,wmv,asf")},
-                              {QStringLiteral("VideoCodec"), video_codecs.join(QLatin1Char(','))}}}},
+                              {QStringLiteral("VideoCodec"), video_codecs.join(QLatin1Char(','))}},
+                  // mpv plays any audio file FFmpeg reads.
+                  QJsonObject{{QStringLiteral("Type"), QStringLiteral("Audio")},
+                              {QStringLiteral("Container"),
+                               QStringLiteral("mp3,flac,m4a,m4b,mp4,aac,ogg,oga,opus,webm,wav,wv,ape,alac,aif,aiff,dsf,dff,"
+                                              "mka,wma,asf,mpc,tta,ac3,eac3,dts")}}}},
       {QStringLiteral("TranscodingProfiles"),
        QJsonArray{QJsonObject{{QStringLiteral("Type"), QStringLiteral("Video")},
                               {QStringLiteral("Container"), QStringLiteral("ts")},
@@ -376,7 +764,15 @@ QJsonObject Playback::deviceProfile() const {
                               {QStringLiteral("AudioCodec"), QStringLiteral("aac,ac3,mp3")},
                               {QStringLiteral("MaxAudioChannels"), QStringLiteral("6")},
                               {QStringLiteral("MinSegments"), 1},
-                              {QStringLiteral("BreakOnNonKeyFrames"), true}}}},
+                              {QStringLiteral("BreakOnNonKeyFrames"), true}},
+                  // Songs over the bitrate limit (a lossless file on a
+                  // slow link) come as MP3.
+                  QJsonObject{{QStringLiteral("Type"), QStringLiteral("Audio")},
+                              {QStringLiteral("Container"), QStringLiteral("mp3")},
+                              {QStringLiteral("Protocol"), QStringLiteral("http")},
+                              {QStringLiteral("Context"), QStringLiteral("Streaming")},
+                              {QStringLiteral("AudioCodec"), QStringLiteral("mp3")},
+                              {QStringLiteral("MaxAudioChannels"), QStringLiteral("2")}}}},
       {QStringLiteral("ContainerProfiles"), QJsonArray()},
       {QStringLiteral("CodecProfiles"), codec_profiles},
       {QStringLiteral("SubtitleProfiles"), subtitle_profiles}};
@@ -384,9 +780,32 @@ QJsonObject Playback::deviceProfile() const {
 
 QCoro::Task<bool> Playback::negotiate(double start_seconds, quint64 generation) {
   QPointer<Playback> self(this);
+  const QString item_id = item_.value(QStringLiteral("id")).toString();
+  // Set when renegotiating the same item (a track change during a transcode).
+  const StreamResult result = co_await requestStream(item_id, music_, start_seconds, stream_.media_source_id,
+                                                     audio_index_, subtitle_index_);
+  if (!self || generation != generation_) co_return false;
+  if (!result.ok) {
+    setError(result.error);
+    setState(State::Failed);
+    co_return false;
+  }
+  const Stream& stream = result.stream;
+  qCInfo(lcPlayback).noquote() << "playing" << item_.value(QStringLiteral("name")).toString() << "by" << stream.method;
+  stream_ = stream;
+  play_method_ = stream.method;
+  emit streamChanged();
+  emit tracksChanged();
+  co_return true;
+}
+
+QCoro::Task<Playback::StreamResult> Playback::requestStream(QString item_id, bool audio, double start_seconds,
+                                                            QString media_source_id, int audio_index,
+                                                            int subtitle_index) {
+  QPointer<Playback> self(this);
   Session* session = Session::instance();
   ApiClient* api = session->api();
-  const QString item_id = item_.value(QStringLiteral("id")).toString();
+  StreamResult result;
   const QJsonObject profile = deviceProfile();
   QJsonObject body{{QStringLiteral("UserId"), session->userId()},
                    {QStringLiteral("MaxStreamingBitrate"), profile.value(QStringLiteral("MaxStreamingBitrate"))},
@@ -398,20 +817,18 @@ QCoro::Task<bool> Playback::negotiate(double start_seconds, quint64 generation) 
                    {QStringLiteral("AllowVideoStreamCopy"), true},
                    {QStringLiteral("AllowAudioStreamCopy"), true},
                    {QStringLiteral("AutoOpenLiveStream"), true}};
-  // Set when renegotiating the same item (a track change during a transcode).
-  if (!stream_.media_source_id.isEmpty()) body.insert(QStringLiteral("MediaSourceId"), stream_.media_source_id);
-  if (audio_index_ >= 0) body.insert(QStringLiteral("AudioStreamIndex"), audio_index_);
-  if (subtitle_index_ >= -1) body.insert(QStringLiteral("SubtitleStreamIndex"), subtitle_index_);
+  if (!media_source_id.isEmpty()) body.insert(QStringLiteral("MediaSourceId"), media_source_id);
+  if (audio_index >= 0) body.insert(QStringLiteral("AudioStreamIndex"), audio_index);
+  if (subtitle_index >= -1) body.insert(QStringLiteral("SubtitleStreamIndex"), subtitle_index);
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("userId"), session->userId());
   const Reply reply = co_await api->post(QStringLiteral("/Items/%1/PlaybackInfo").arg(item_id), QJsonDocument(body), query);
-  if (!self || generation != generation_) co_return false;
+  if (!self) co_return result;
   const QJsonArray sources = reply.object().value(QStringLiteral("MediaSources")).toArray();
   if (!reply.ok() || sources.isEmpty()) {
     const QString code = Str(reply.object(), "ErrorCode");
-    setError(code.isEmpty() ? tr("The server can't play this (%1).").arg(reply.error) : tr("The server can't play this (%1).").arg(code));
-    setState(State::Failed);
-    co_return false;
+    result.error = code.isEmpty() ? tr("The server can't play this (%1).").arg(reply.error) : tr("The server can't play this (%1).").arg(code);
+    co_return result;
   }
   const QJsonObject source = sources.first().toObject();
   Stream stream;
@@ -436,7 +853,8 @@ QCoro::Task<bool> Playback::negotiate(double start_seconds, quint64 generation) 
     if (!stream.play_session_id.isEmpty()) stream_query.addQueryItem(QStringLiteral("PlaySessionId"), stream.play_session_id);
     if (!stream.live_stream_id.isEmpty()) stream_query.addQueryItem(QStringLiteral("LiveStreamId"), stream.live_stream_id);
     stream_query.addQueryItem(QStringLiteral("DeviceId"), api->deviceId());
-    stream.url = api->authenticatedUrl(QStringLiteral("/Videos/%1/stream").arg(item_id), stream_query).toString();
+    const QString path = audio ? QStringLiteral("/Audio/%1/stream") : QStringLiteral("/Videos/%1/stream");
+    stream.url = api->authenticatedUrl(path.arg(item_id), stream_query).toString();
     stream.method = live_direct ? QStringLiteral("DirectStream") : QStringLiteral("DirectPlay");
   } else {
     stream.url = AbsoluteUrl(api, transcoding_url);
@@ -448,12 +866,9 @@ QCoro::Task<bool> Playback::negotiate(double start_seconds, quint64 generation) 
       stream.play_session_id = QUrlQuery(QUrl(stream.url)).queryItemValue(QStringLiteral("PlaySessionId"));
     }
   }
-  qCInfo(lcPlayback).noquote() << "playing" << item_.value(QStringLiteral("name")).toString() << "by" << stream.method;
-  stream_ = stream;
-  play_method_ = stream.method;
-  emit streamChanged();
-  emit tracksChanged();
-  co_return true;
+  result.ok = true;
+  result.stream = stream;
+  co_return result;
 }
 
 void Playback::chooseDefaultTracks() {
@@ -474,6 +889,7 @@ void Playback::chooseDefaultTracks() {
 
 void Playback::loadStream(double start_seconds) {
   if (!video_) return;
+  disarmGapless();
   file_loaded_ = false;
   mpv_tracks_.clear();
   QStringList command{QStringLiteral("loadfile"), stream_.url, QStringLiteral("replace"), QStringLiteral("-1")};
@@ -489,6 +905,9 @@ void Playback::loadStream(double start_seconds) {
     // broadcast's pace by showing a frame one refresh longer every ~33 s.
     options << QStringLiteral("video-sync=display-vdrop");
   }
+  // A song's embedded cover would otherwise become a video track; the
+  // player page shows the server's artwork instead.
+  if (music_) options << QStringLiteral("vid=no");
   options << QStringLiteral("force-media-title=%1").arg(QString(title()).remove(QLatin1Char(',')));
   command << options.join(QLatin1Char(','));
   video_->setOption(QStringLiteral("pause"), false);
@@ -524,7 +943,8 @@ int Playback::mpvTrackId(const QString& type, int jellyfin_index) const {
 }
 
 void Playback::applyTrackSelection() {
-  if (!video_ || !file_loaded_) return;
+  // A song has one audio track and no subtitles; mpv's choice stands.
+  if (!video_ || !file_loaded_ || music_) return;
   ApiClient* api = Session::instance()->api();
   if (stream_.method == QLatin1String("DirectPlay")) {
     const int aid = mpvTrackId(QStringLiteral("audio"), audio_index_);
@@ -667,7 +1087,8 @@ void Playback::setBackground(bool background) {
   background_ = background;
   // vid is an option, so it holds for the next episode too; back in front,
   // mpv picks the video track again and catches it up to the sound.
-  if (video_) video_->setOption(QStringLiteral("vid"), background ? QStringLiteral("no") : QStringLiteral("auto"));
+  // A song never shows a picture (see loadStream).
+  if (video_ && !music_) video_->setOption(QStringLiteral("vid"), background ? QStringLiteral("no") : QStringLiteral("auto"));
   emit backgroundChanged();
 }
 
@@ -697,6 +1118,13 @@ void Playback::endSession(bool completed) {
 }
 
 void Playback::playNext() {
+  const int next = nextQueueIndex();
+  if (next >= 0) {
+    // The queue: songs from the top; videos (Play On) resume as when
+    // started on their own.
+    playQueueEntry(next, music_);
+    return;
+  }
   const QString id = next_item_.value(QStringLiteral("id")).toString();
   if (id.isEmpty()) return;
   mark_previous_played_ = true;
@@ -705,7 +1133,10 @@ void Playback::playNext() {
     playTask(id, true, -1, ++generation_);
     return;
   }
-  play(id, next_item_.value(QStringLiteral("played")).toBool());
+  // The next episode becomes the queue.
+  setQueue({id}, 0);
+  live_retried_ = false;
+  playTask(id, next_item_.value(QStringLiteral("played")).toBool(), -1, ++generation_);
 }
 
 QJsonObject Playback::progressBody() const {
@@ -720,7 +1151,18 @@ QJsonObject Playback::progressBody() const {
                    {QStringLiteral("PlayMethod"), stream_.method},
                    {QStringLiteral("AudioStreamIndex"), audio_index_},
                    {QStringLiteral("SubtitleStreamIndex"), subtitle_index_},
-                   {QStringLiteral("RepeatMode"), QStringLiteral("RepeatNone")}};
+                   {QStringLiteral("RepeatMode"), repeat_mode_},
+                   {QStringLiteral("PlaybackOrder"), queue_shuffled_ ? QStringLiteral("Shuffle") : QStringLiteral("Default")}};
+  // The queue, so another client's remote shows it.
+  if (queue_ids_.size() > 1) {
+    QJsonArray queue;
+    for (int i = 0; i < queue_ids_.size(); ++i) {
+      queue.append(QJsonObject{{QStringLiteral("Id"), queue_ids_.at(i)},
+                               {QStringLiteral("PlaylistItemId"), QStringLiteral("q%1").arg(i)}});
+    }
+    body.insert(QStringLiteral("NowPlayingQueue"), queue);
+    if (queue_index_ >= 0) body.insert(QStringLiteral("PlaylistItemId"), QStringLiteral("q%1").arg(queue_index_));
+  }
   if (!stream_.play_session_id.isEmpty()) body.insert(QStringLiteral("PlaySessionId"), stream_.play_session_id);
   if (!stream_.live_stream_id.isEmpty()) body.insert(QStringLiteral("LiveStreamId"), stream_.live_stream_id);
   return body;
@@ -782,6 +1224,24 @@ QCoro::Task<> Playback::loadSegments(QString item_id, quint64 generation) {
 QCoro::Task<> Playback::loadNextItem(QJsonObject item, quint64 generation) {
   QPointer<Playback> self(this);
   Session* session = Session::instance();
+  if (queue_ids_.size() > 1) {
+    const int next = nextQueueIndex();
+    if (next < 0) co_return;
+    const QString id = queue_ids_.at(next);
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("userId"), session->userId());
+    query.addQueryItem(QStringLiteral("Ids"), id);
+    query.addQueryItem(QStringLiteral("Fields"), jellyfin::ListFields());
+    const Reply reply = co_await session->api()->get(QStringLiteral("/Items"), query);
+    if (!self || generation != generation_ || !reply.ok()) co_return;
+    const QJsonArray items = reply.object().value(QStringLiteral("Items")).toArray();
+    // The queue may have changed meanwhile.
+    if (items.isEmpty() || nextQueueIndex() != next || queue_ids_.at(next) != id) co_return;
+    next_item_ = jellyfin::ItemToVariant(items.first().toObject(), session->api());
+    emit nextItemChanged();
+    armGapless();
+    co_return;
+  }
   if (shuffling()) {
     // Once every episode has played, shuffle them all again.
     if (shuffle_queue_.isEmpty() && shuffle_aired_.size() > 1) {
@@ -816,7 +1276,10 @@ QCoro::Task<> Playback::loadNextItem(QJsonObject item, quint64 generation) {
 }
 
 void Playback::onMpvEvent(const QString& name, const QVariantMap& data) {
-  if (name == QLatin1String("file-loaded")) {
+  if (name == QLatin1String("start-file")) {
+    // mpv moved on from a song that had loaded to the one appended after it.
+    if (gapless_.armed && file_loaded_ && session_open_) adoptGapless();
+  } else if (name == QLatin1String("file-loaded")) {
     file_loaded_ = true;
     applyTrackSelection();
   } else if (name == QLatin1String("playback-restart")) {
@@ -831,6 +1294,7 @@ void Playback::onMpvEvent(const QString& name, const QVariantMap& data) {
       started_reported_ = true;
       report(QStringLiteral("Started"));
       progress_timer_.start();
+      armGapless();
     } else if (started_reported_) {
       report(QStringLiteral("Progress"));
       emit seeked();
@@ -853,7 +1317,10 @@ void Playback::onMpvProperty(const QString& name, const QVariant& value) {
     position_ = value.toDouble();
     emit positionChanged();
   } else if (name == QLatin1String("duration")) {
-    duration_ = value.isValid() ? value.toDouble() : 0;
+    // Unknown for a moment when a song repeats (loop-file); a new item
+    // starts from 0 anyway (resetForItem).
+    if (!value.isValid()) return;
+    duration_ = value.toDouble();
     emit durationChanged();
   } else if (name == QLatin1String("video-params/aspect")) {
     const double aspect = value.isValid() ? value.toDouble() : 0;
@@ -902,8 +1369,9 @@ void Playback::onMpvProperty(const QString& name, const QVariant& value) {
       }
       return;
     }
-    // keep-open holds the last frame instead of ending the file.
-    if (value.toBool() && state_ == State::Playing && session_open_) {
+    // keep-open holds the last frame instead of ending the file. With a
+    // song appended, mpv goes on to it instead.
+    if (value.toBool() && state_ == State::Playing && session_open_ && !gapless_.armed) {
       position_ = std::max(position_, duration_);
       endSession(true);
     }

@@ -11,14 +11,21 @@ Item {
 
     readonly property bool isEpisode: item.type === "Episode"
     readonly property bool isSeason: item.type === "Season"
+    readonly property bool isSong: item.type === "Audio"
+    readonly property bool isAlbum: item.type === "MusicAlbum"
 
     function heading() {
+        // A song or album under its artist's name (or logo).
+        if (isSong) return item.albumArtist || item.artists || item.name
+        if (isAlbum) return item.albumArtist || item.name
         if (isEpisode) return item.seriesName || item.name
         if (isSeason) return item.seriesName || item.name
         return item.name || ""
     }
 
     function subheading() {
+        if (isSong) return (item.name || "") + (item.album ? "  ·  " + item.album : "")
+        if (isAlbum) return item.name || ""
         if (isEpisode) return (item.episodeLabel ? item.episodeLabel + "  " : "") + (item.name || "")
         // A film's year is in its badges.
         if (isSeason) return item.name || ""

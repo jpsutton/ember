@@ -1,9 +1,10 @@
 name: build
 
 on:
-  push:
-    branches: [main]
+  # The full build runs once, on the release PR into main. PRs and merges into
+  # staging get no CI: staging only collects changes for that release.
   pull_request:
+    branches: [main]
 
 jobs:
   build:
@@ -22,5 +23,3 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
-      - name: Lint QML
-        run: cmake --build build --target all_qmllint

@@ -20,6 +20,20 @@ ctest --test-dir build
 Video needs a Wayland session: mpv renders into a subsurface below Ember's
 transparent window (see `src/player/plane/README.md`).
 
+## Branches and CI
+
+- `feat/<topic>` and `fix/<topic>` branches are cut from `staging`, and their
+  pull requests target `staging`.
+- `staging` collects changes. Pull requests and merges into it run no CI, or
+  only checks that take seconds.
+- `staging` -> `main` is the release pull request. The full build and tests run
+  there, once per platform per release cycle; the merge does not rebuild them.
+- No style linting. A fast syntax or compile check is allowed only when it
+  prevents a later build error.
+
+The workflow is `.github/workflows/build.yml`; it runs only for pull requests
+into `main`.
+
 Environment variables:
 
 - `EMBER_WINDOWED=1` opens a window instead of going full screen.
@@ -50,8 +64,9 @@ mpv's cheap scalers.
 
 - `scripts/dev-server.sh` runs a throwaway Jellyfin server in Docker. Its
   library is short generated test clips named after open and public-domain
-  films, so Jellyfin fetches real metadata and artwork. The admin user and
-  password are both `ember`.
+  films, so Jellyfin fetches real metadata and artwork, and a small music
+  library of made-up albums (steady tones, so a gap between songs is easy
+  to hear) with a playlist. The admin user and password are both `ember`.
 - `-DEMBER_BUILD_DEV_TOOLS=ON` also builds `ember-plane-spike`, which plays a
   file through the video plane, and `ember-shot`, which takes screenshots
   through KWin with the video included.

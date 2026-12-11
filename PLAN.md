@@ -29,7 +29,8 @@ newer couchbox.
 | Multiple servers | Every server signed in to is kept, with its token and library choices; Left on Settings in the home menu offers Switch server (saved servers, Add a server, Remove a server). Libraries from several servers on one home menu at once: not yet. Shuffle for a show or season (view options), reshuffling through Up Next. |
 | Typing | Text fields expect a keyboard (a real one, or a phone's through KDE Connect); the on-screen keyboard opens from a button inside the field, beside Paste. A password field empties the clipboard after pasting from it. Left/Right skip at once with a running total at the side (Plezy's behaviour). |
 | Live TV | The server's Live TV view is a home entry (and the Guide key opens it): a channel guide laid out and driven like couchbox-iptv's (details, preview, All/Favourites, three hours in half-hour columns, focus by time, digits, favourites), in Ember's colours. One player serves the preview and full screen; full screen has a banner (programme, progress, next, live or behind), browsing in the banner, and timeshift in mpv's cache. Playback's live mode passes the tuner's LiveStreamId, closes unstarted tuner streams, retunes once on a dropped stream. Tested against the user's ATSC tuner (94 channels): scrolling with the preview playing is about 20 % of one Bay Trail core. Recordings (DVR) are a later step. |
-| Later | Cast target done: other Jellyfin clients can play to Ember ("Play On", with a queue), control playback, navigate (arrows, OK, Back, Home, menu) and send messages. Shelves, music and refresh-rate switching not started. |
+| Music | One Music entry on the home menu for all shown music libraries (none when no music library is shown). OK drills down Library → Genre → Artist → Album → songs, skipping the library step with one music library; the genre list starts with "All genres". A genre's artists are the album artists of its albums (Jellyfin's own genre filter on artists goes by the artists' genres, which artists from tags seldom have), and an artist reached through a genre shows only that genre's albums. Left on Music opens the library's submenu, or with several, a list of the libraries, each with its own submenu (Back goes up a level). The submenu has Albums, Artists, Songs, Recently added, Recently played, Most played, Favourites, Genres, Years, Playlists and Shuffle all. Artist → albums → songs; songs play their list from the chosen one, and albums, artists, playlists, genres and the library play or shuffle from the context menu or a list's view options. A separate music player (Main's `musicPlayer`) outlives the page stack: Back leaves the music playing, a bar at the bottom right of the browsing pages shows it, and Now playing (home menu, view options) returns to it. Playback keeps a queue (also used for Play On), with next, previous, shuffle, repeat (all, one: mpv's loop-file), Play next and Add to queue; the next song is negotiated once the current one starts and appended to mpv's playlist, so songs play gaplessly, and Playback follows mpv onto it (`start-file`). Audio direct-plays (`/Audio/{id}/stream`); over the bitrate limit the server sends MP3. MPRIS has album, track number and Previous. Tested in a nested headless KWin against the dev server's generated albums (FLAC 24/96, MP3, two-disc AAC) and a playlist, driven through Jellyfin's remote-control API. |
+| Later | Cast target done: other Jellyfin clients can play to Ember ("Play On", with a queue), control playback, navigate (arrows, OK, Back, Home, menu) and send messages. Shelves and refresh-rate switching not started. |
 
 ## Goal
 
@@ -53,7 +54,7 @@ for day-to-day watching.
 - Home shelves (Continue Watching, Next Up, Latest). The home layout leaves
   room for them.
 - Plex and Emby.
-- Music libraries.
+- Music libraries. (Done after all; see Status.)
 - Downloads, SyncPlay, multiple servers at once.
 - Being remote-controlled by other Jellyfin clients ("Play On"). (Done after
   all; see Status.)
@@ -482,7 +483,7 @@ the server, and continue to the next one, with Kodi left alone.
   the menu as in Amber.
 - Cast target ("Play On" from the Jellyfin phone apps): session capabilities
   and websocket Playstate/Play commands.
-- Music libraries.
+- Music libraries. (Done; see Status.)
 - Refresh-rate switching for 24p content (no couchbox component does this
   today; KWin output management would be needed). A start is on branch
   `wip/refresh-rate`.
@@ -577,6 +578,11 @@ the server, and continue to the next one, with Kodi left alone.
   playback on the NUC itself.
 - Hiding and re-showing the window (the plane is rebuilt on show; only
   minimize was exercised).
+- Music on the BRIX or the NUC with a real music library (only the dev
+  server's generated albums so far), audible gapless playback (the test ran
+  muted), and the MP3 transcode for songs over the bitrate limit. Jellyfin
+  keeps a client's reported queue (`NowPlayingQueue`) only from its Stopped
+  reports, so a phone's remote shows Ember's queue late.
 
 ## Open questions
 

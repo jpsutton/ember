@@ -115,8 +115,9 @@ void EventSocket::reportCapabilities() {
       QStringLiteral("Select"),         QStringLiteral("Back"),        QStringLiteral("GoHome"),
       QStringLiteral("ToggleContextMenu"), QStringLiteral("ToggleOsd"), QStringLiteral("DisplayMessage"),
       QStringLiteral("SetAudioStreamIndex"), QStringLiteral("SetSubtitleStreamIndex"), QStringLiteral("Play"),
-      QStringLiteral("PlayState"),      QStringLiteral("PlayNext")};
-  const QJsonObject body{{QStringLiteral("PlayableMediaTypes"), QJsonArray{QStringLiteral("Video")}},
+      QStringLiteral("PlayState"),      QStringLiteral("PlayNext"),    QStringLiteral("PlayMediaSource"),
+      QStringLiteral("SetRepeatMode"),  QStringLiteral("SetShuffleQueue")};
+  const QJsonObject body{{QStringLiteral("PlayableMediaTypes"), QJsonArray{QStringLiteral("Video"), QStringLiteral("Audio")}},
                          {QStringLiteral("SupportedCommands"), QJsonArray::fromStringList(commands)},
                          {QStringLiteral("SupportsMediaControl"), true}};
   [](ApiClient* api, QJsonObject body) -> QCoro::Task<> {

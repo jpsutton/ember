@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QTimer>
+#include <QUrlQuery>
 #include <QtQml/qqmlregistration.h>
 
 #include <QCoroTask>
@@ -28,6 +29,14 @@ namespace ember {
 //   "aired"     /Items under parentId, newest first by jellyfin::AiredDate
 //               (episodes a streaming service released early sort by the
 //               date they were added, not their future air date)
+//   "artists"   /Artists/AlbumArtists under parentId; with genreId, the
+//               album artists of that genre's albums (not paged)
+//   "musicgenres" /MusicGenres under parentId, after an "All genres" row
+//               (type AllGenres)
+//   "musiclibraries" the home menu's music libraries, in its order
+//   "playlist"  /Playlists/{parentId}/Items, in the playlist's order
+// In "items", artistId keeps an artist's albums (includeTypes MusicAlbum)
+// or songs, and mediaTypes filters by "Audio" or "Video".
 class ItemListModel : public QAbstractListModel {
   Q_OBJECT
   QML_ELEMENT
@@ -44,6 +53,10 @@ class ItemListModel : public QAbstractListModel {
   Q_PROPERTY(QString genreId READ genreId WRITE setGenreId NOTIFY queryChanged)
   Q_PROPERTY(int year READ year WRITE setYear NOTIFY queryChanged)
   Q_PROPERTY(QString searchTerm READ searchTerm WRITE setSearchTerm NOTIFY queryChanged)
+  Q_PROPERTY(QString artistId READ artistId WRITE setArtistId NOTIFY queryChanged)
+  Q_PROPERTY(QString mediaTypes READ mediaTypes WRITE setMediaTypes NOTIFY queryChanged)
+  // Jellyfin's item filters, such as "IsPlayed" or "IsFavorite".
+  Q_PROPERTY(QString filters READ filters WRITE setFilters NOTIFY queryChanged)
   Q_PROPERTY(int count READ count NOTIFY countChanged)
   Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
   // Seasons and episodes before "hide watched" dropped the watched ones.
@@ -91,6 +104,12 @@ class ItemListModel : public QAbstractListModel {
   void setYear(int v) { setQueryField(year_, v); }
   QString searchTerm() const { return search_term_; }
   void setSearchTerm(const QString& v) { setQueryField(search_term_, v); }
+  QString artistId() const { return artist_id_; }
+  void setArtistId(const QString& v) { setQueryField(artist_id_, v); }
+  QString mediaTypes() const { return media_types_; }
+  void setMediaTypes(const QString& v) { setQueryField(media_types_, v); }
+  QString filters() const { return filters_; }
+  void setFilters(const QString& v) { setQueryField(filters_, v); }
 
   int count() const { return int(rows_.size()); }
   int totalCount() const { return total_; }
@@ -109,11 +128,18 @@ class ItemListModel : public QAbstractListModel {
   // Finds the first row whose sort name starts at or after |letter| ("#" for
   // digits and symbols), loads pages up to it, then emits letterFound.
   Q_INVOKABLE void findLetter(const QString& letter);
+  // Loads pages until |id| is a row, then emits idFound with its index (or -1
+  // when the list ends, or reaches |maxRows|, without it).
+  Q_INVOKABLE void findId(const QString& id, int maxRows = -1);
   // Loads the rest of a paged list, then emits lastRowLoaded: wrapping from
   // the top goes to the real end, not the last row loaded so far.
   Q_INVOKABLE void loadToEnd();
   // The letters present in the list, for the A-Z strip.
   Q_INVOKABLE QStringList letters() const;
+  // The request for every row of this list, unpaged, for the music player's
+  // queue: {path, query (encoded)}. A list of albums gives their songs, album
+  // by album. Empty for lists that are not of items.
+  Q_INVOKABLE QVariantMap trackRequest() const;
 
  signals:
   void queryChanged();
@@ -121,6 +147,7 @@ class ItemListModel : public QAbstractListModel {
   void loadingChanged();
   void errorStringChanged();
   void letterFound(int index);
+  void idFound(int index);
   void lastRowLoaded(int index);
   void revisionChanged();
   void staleChanged();
@@ -139,10 +166,17 @@ class ItemListModel : public QAbstractListModel {
   void scheduleReload();
   QCoro::Task<> fetchPage(quint64 generation, int start, int limit = 0);
   QCoro::Task<> loadToEndTask(quint64 generation);
+  // "artists" in a genre: the album artists of the genre's albums.
+  QCoro::Task<> fetchGenreArtists(quint64 generation);
   QCoro::Task<> refreshItemsTask(QStringList ids);
   QCoro::Task<> setPlayedTask(QString id, bool played);
   QCoro::Task<> findLetterTask(QString letter, quint64 generation);
+  QCoro::Task<> findIdTask(QString id, int maxRows, quint64 generation);
   bool pagedMode() const;
+  // The "items" filters (parent, types, genre, year, artist, played) and
+  // the sort order.
+  void addFilters(QUrlQuery& query) const;
+  void addSort(QUrlQuery& query) const;
   void setLoading(bool loading);
   void setError(const QString& error);
   void appendRows(const QJsonArray& items);
@@ -163,6 +197,9 @@ class ItemListModel : public QAbstractListModel {
   QString genre_id_;
   int year_ = 0;
   QString search_term_;
+  QString artist_id_;
+  QString media_types_;
+  QString filters_;
 
   QList<QVariantMap> rows_;
   // "aired": items fetched but not yet placed, and how many the server sent.

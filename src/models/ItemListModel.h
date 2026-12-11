@@ -128,6 +128,9 @@ class ItemListModel : public QAbstractListModel {
   // Finds the first row whose sort name starts at or after |letter| ("#" for
   // digits and symbols), loads pages up to it, then emits letterFound.
   Q_INVOKABLE void findLetter(const QString& letter);
+  // Loads pages until |id| is a row, then emits idFound with its index (or -1
+  // when the list ends, or reaches |maxRows|, without it).
+  Q_INVOKABLE void findId(const QString& id, int maxRows = -1);
   // Loads the rest of a paged list, then emits lastRowLoaded: wrapping from
   // the top goes to the real end, not the last row loaded so far.
   Q_INVOKABLE void loadToEnd();
@@ -144,6 +147,7 @@ class ItemListModel : public QAbstractListModel {
   void loadingChanged();
   void errorStringChanged();
   void letterFound(int index);
+  void idFound(int index);
   void lastRowLoaded(int index);
   void revisionChanged();
   void staleChanged();
@@ -167,6 +171,7 @@ class ItemListModel : public QAbstractListModel {
   QCoro::Task<> refreshItemsTask(QStringList ids);
   QCoro::Task<> setPlayedTask(QString id, bool played);
   QCoro::Task<> findLetterTask(QString letter, quint64 generation);
+  QCoro::Task<> findIdTask(QString id, int maxRows, quint64 generation);
   bool pagedMode() const;
   // The "items" filters (parent, types, genre, year, artist, played) and
   // the sort order.

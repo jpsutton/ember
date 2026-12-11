@@ -540,6 +540,24 @@ QStringList ItemListModel::letters() const {
 
 void ItemListModel::findLetter(const QString& letter) { findLetterTask(letter, generation_); }
 
+void ItemListModel::findId(const QString& id, int maxRows) { findIdTask(id, maxRows, generation_); }
+
+QCoro::Task<> ItemListModel::findIdTask(QString id, int maxRows, quint64 generation) {
+  QPointer<ItemListModel> self(this);
+  while (indexOfId(id) < 0 && pagedMode() && !exhausted_ && rows_.size() < total_
+         && (maxRows < 0 || rows_.size() < maxRows)) {
+    if (loading_) {
+      co_await QCoro::sleepFor(std::chrono::milliseconds(50));
+    } else if (mode_ == QLatin1String("aired")) {
+      co_await fetchPage(generation, aired_fetched_);
+    } else {
+      co_await fetchPage(generation, int(rows_.size()));
+    }
+    if (!self || generation != generation_) co_return;
+  }
+  emit idFound(indexOfId(id));
+}
+
 void ItemListModel::loadToEnd() { loadToEndTask(generation_); }
 
 QCoro::Task<> ItemListModel::loadToEndTask(quint64 generation) {

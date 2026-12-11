@@ -20,6 +20,12 @@ FocusScope {
     property string playedId
     property string restoreId
     property int restoreIndex: -1
+    // The highlighted row is remembered per list. positionKey identifies the
+    // list, so the same submenu entry gets the same saved row each time.
+    property string positionKey: ""
+    property bool positionFromSaved: false
+    property bool findingPosition: false
+    property string lastSavedPosition: ""
 
     // Amber's list styles:
     //   list    List: 12 rows beside the details
@@ -71,21 +77,41 @@ FocusScope {
             }
             if (page.restoreId !== "") {
                 const index = indexOfId(page.restoreId)
-                // A row that left the list (watched, with them hidden)
-                // leaves the next row at its place.
-                if (index >= 0) page.view.currentIndex = index
-                else if (page.restoreIndex >= 0 && count > 0) page.view.currentIndex = Math.min(page.restoreIndex, count - 1)
-                page.restoreId = ""
-                page.restoreIndex = -1
+                if (index >= 0) {
+                    page.view.currentIndex = index
+                    page.clearRestore()
+                } else if (page.positionFromSaved && !page.findingPosition) {
+                    // The remembered row may be on a page not loaded yet.
+                    page.findingPosition = true
+                    items.findId(page.restoreId, page.restoreIndex >= 0 ? page.restoreIndex + 100 : -1)
+                } else {
+                    // A row that left the list (watched, with them hidden)
+                    // leaves the next row at its place.
+                    if (page.restoreIndex >= 0 && count > 0) page.view.currentIndex = Math.min(page.restoreIndex, count - 1)
+                    page.clearRestore()
+                }
             }
         }
         onLetterFound: (index) => page.view.currentIndex = index
         onLastRowLoaded: (index) => page.view.currentIndex = index
+        onIdFound: (index) => {
+            page.findingPosition = false
+            if (index >= 0) page.view.currentIndex = index
+            else if (page.restoreIndex >= 0 && items.count > 0) page.view.currentIndex = Math.min(page.restoreIndex, items.count - 1)
+            page.clearRestore()
+        }
     }
 
     Component.onCompleted: {
         for (const key in query) items[key] = query[key]
         if (context.hideWatched) items.hideWatched = true
+        positionKey = positionKeyFor(query, context)
+        const savedPosition = ViewSettings.load("position-" + positionKey)
+        if (savedPosition.id) {
+            restoreId = savedPosition.id
+            restoreIndex = savedPosition.index !== undefined ? Number(savedPosition.index) : -1
+            positionFromSaved = true
+        }
         // The list style is remembered per library, with a default for the
         // rest (seasons, episodes, genres).
         const defaults = ViewSettings.load("default")
@@ -112,10 +138,61 @@ FocusScope {
         })
     }
 
-    // Re-sorts or re-filters, keeping the highlighted item when it stays.
-    function requery(change) {
+    // A short, stable key for this list: the same submenu entry gets the
+    // same key each time, and different lists (a show's seasons, an album's
+    // songs) get different ones. Made once from the query as opened, so
+    // changing the sort or view later keeps the same remembered row.
+    function positionKeyFor(q, c) {
+        const parts = []
+        const fields = ["mode", "parentId", "seriesId", "seasonId", "includeTypes", "recursive",
+                        "sortBy", "descending", "hideWatched", "genreId", "year", "searchTerm",
+                        "artistId", "mediaTypes", "filters"]
+        for (const field of fields) {
+            const value = q[field]
+            if (value === undefined || value === "" || value === false || value === 0) continue
+            parts.push(field + "=" + value)
+        }
+        for (const field of ["libraryId", "collectionType", "genreId", "artistId"]) {
+            if (c[field] !== undefined && c[field] !== "") parts.push("c." + field + "=" + c[field])
+        }
+        for (const field of ["series", "album", "playlist"]) {
+            if (c[field] && c[field].id) parts.push("c." + field + "=" + c[field].id)
+        }
+        const text = parts.join("&")
+        let hash = 0
+        for (let i = 0; i < text.length; ++i) hash = (hash * 31 + text.charCodeAt(i)) >>> 0
+        return hash.toString(16) + "-" + text.length
+    }
+
+    // Keeps the highlighted row for when this list opens again.
+    function savePosition() {
+        if (positionKey === "" || view.currentIndex < 0) return
+        const item = current
+        if (!item.id) return
+        const value = item.id + ":" + view.currentIndex
+        if (value === lastSavedPosition) return
+        lastSavedPosition = value
+        ViewSettings.save("position-" + positionKey, { id: item.id, index: String(view.currentIndex) })
+    }
+
+    function clearRestore() {
+        restoreId = ""
+        restoreIndex = -1
+        positionFromSaved = false
+    }
+
+    // A reload keeps the highlighted row: by id, or by its old place if the
+    // row is gone.
+    function rememberCurrent() {
         restoreId = current.id || ""
         restoreIndex = view.currentIndex
+        positionFromSaved = false
+        findingPosition = false
+    }
+
+    // Re-sorts or re-filters, keeping the highlighted item when it stays.
+    function requery(change) {
+        rememberCurrent()
         change()
         saveView()
     }
@@ -131,22 +208,24 @@ FocusScope {
     // meanwhile, and refresh what the player changed.
     StackView.onActivated: {
         if (items.stale) {
-            restoreId = current.id || ""
-            restoreIndex = view.currentIndex
+            rememberCurrent()
             items.reload()
             playedId = ""
             return
         }
         if (playedId === "") return
         if (items.hideWatched || items.mode === "episodes" || items.mode === "seasons" || items.mode === "resume" || items.mode === "nextup") {
-            restoreId = current.id || ""
-            restoreIndex = view.currentIndex
+            rememberCurrent()
             items.reload()
         } else {
             items.refreshItem(playedId)
         }
         playedId = ""
     }
+
+    // Coming back to this list later starts where it was left.
+    StackView.onDeactivated: savePosition()
+    Component.onDestruction: savePosition()
 
     function label2(item) {
         if (items.mode === "aired") return item.airedDate || ""

@@ -8,7 +8,8 @@ import Ember
 //
 // With |visualization| on, Kodi's Spectrum visualization fills the screen
 // instead, and |infoVisible| makes room below it for a strip with the song
-// and progress.
+// and progress. For a Christmas song (by its title, album or genre) snow
+// falls over the visualization.
 Item {
     id: root
 
@@ -23,6 +24,14 @@ Item {
     readonly property bool loading: playback && (playback.state === Playback.Loading || playback.buffering)
     readonly property string progressText: !playback ? ""
         : Format.clock(playback.position) + "  /  " + Format.clock(playback.duration)
+    // Whether the song is a Christmas one, going by words in its title,
+    // album and genres. "Holiday" counts only as a genre (not Billie
+    // Holiday's songs), and "Santa" not as a place.
+    readonly property bool christmas: {
+        const words = /(^|[^a-z])(christmas\w*|x-?mas|no[eë]l|navidad|weihnacht\w*|jingle|santa(?! (monica|fe|cruz|barbara|ana|clara|rosa|maria))|sleigh\w*|mistletoe|yule\w*|rudolph|holly jolly|silent night|holy night|let it snow|winter wonderland|deck the hall|little drummer boy|frosty the snowman)(?![a-z])/i
+        const text = [item.name, item.album, item.genres].filter(Boolean).join(" \n ")
+        return words.test(text) || /(^|[^a-z])holiday/i.test(item.genres || "")
+    }
     readonly property string statusText: !playback ? "" : playback.paused ? "❚❚  " + qsTr("Paused")
                                          : loading ? qsTr("Loading…") : ""
 
@@ -227,6 +236,7 @@ Item {
     // Above the song's strip while it shows: the same scene, smaller, rather
     // than covered.
     Loader {
+        id: scene
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -240,6 +250,13 @@ Item {
             speed: root.barSpeed
             turnSpeed: root.turnSpeed
         }
+    }
+
+    // Snow over the visualization for a Christmas song.
+    Loader {
+        anchors.fill: scene
+        active: root.visualization && root.christmas
+        sourceComponent: Snow { running: root.visible }
     }
 
     // The song, below the visualization.

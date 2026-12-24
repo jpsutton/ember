@@ -27,6 +27,7 @@ qt_add_qml_module(ember_lib
     qml/components/NowPlaying.qml
     qml/components/PopupMenu.qml
     qml/components/SkipReadout.qml
+    qml/components/Snow.qml
     qml/components/StatusIcon.qml
     qml/components/TextEntry.qml
     qml/pages/HomePage.qml

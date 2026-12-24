@@ -13,6 +13,7 @@
 
 #include <QGuiApplication>
 #include <clocale>
+#include <functional>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -59,7 +60,12 @@ int main(int argc, char* argv[]) {
   if (window && !shot.isEmpty()) {
     int count = 0;
     QObject::connect(&frames, &QTimer::timeout, window, [window, shot, &count]() {
-      for (QQuickItem* item : window->contentItem()->childItems()) item->update();
+      // The whole tree: the Spectrum may sit inside a Loader or another item.
+      std::function<void(QQuickItem*)> touch = [&touch](QQuickItem* item) {
+        item->update();
+        for (QQuickItem* child : item->childItems()) touch(child);
+      };
+      touch(window->contentItem());
       const QImage image = window->grabWindow();
       if (++count == 5 * 30) {
         image.save(shot);

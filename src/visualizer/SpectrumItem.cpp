@@ -6,6 +6,7 @@
 #include <QMatrix4x4>
 #include <QQuickWindow>
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <rhi/qrhi.h>
 
@@ -172,6 +173,26 @@ void SpectrumItem::setRunning(bool running) {
   emit runningChanged();
 }
 
+void SpectrumItem::setBarHeight(qreal factor) {
+  if (factor == bar_height_) return;
+  bar_height_ = factor;
+  analyzer_.setHeightFactor(static_cast<float>(factor));
+  emit barHeightChanged();
+}
+
+void SpectrumItem::setSpeed(qreal speed) {
+  if (speed == speed_) return;
+  speed_ = speed;
+  analyzer_.setSpeed(static_cast<float>(speed));
+  emit speedChanged();
+}
+
+void SpectrumItem::setTurnSpeed(qreal degrees) {
+  if (degrees == turn_speed_) return;
+  turn_speed_ = degrees;
+  emit turnSpeedChanged();
+}
+
 void SpectrumItem::setFullHeight(qreal height) {
   if (height == full_height_) return;
   full_height_ = height;
@@ -198,8 +219,7 @@ void SpectrumItem::advance(std::vector<Bar>& bars, float& y_angle) {
     analyzer_.push(samples_.data() + skip, samples_.size() - skip);
     samples_.clear();
     analyzer_.ease(frames);
-    y_angle_ += 0.5f * frames;
-    if (y_angle_ >= 360.0f) y_angle_ -= 360.0f;
+    y_angle_ = std::fmod(y_angle_ + static_cast<float>(turn_speed_) * frames, 360.0f);
   }
 
   // Kodi's layout: bands 0.2 apart from -1.6, the newest row in front; red

@@ -110,7 +110,8 @@ to queue. The Now playing screen shows the cover and what comes next:
   visualization, and going to the album or the artist.
 - The visualization (off at first) is Kodi's Spectrum: rows of bars that
   dance to the music and turn slowly, with the song and its progress below.
-  Info hides or shows the song.
+  Info hides or shows the song. While it is on, Menu has Visualization
+  settings: bar height and speed (Kodi's choices) and how fast it turns.
 - Back goes back to browsing with the music still playing. Now playing on
   the home menu, or in a list's view options, returns to it.
 

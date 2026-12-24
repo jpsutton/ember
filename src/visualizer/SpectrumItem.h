@@ -23,11 +23,18 @@ namespace ember {
 // The scene is laid out for |fullHeight| (Kodi stretches it to the screen);
 // a shorter item shows it smaller, keeping its shape. 0 means the item's own
 // height.
+//
+// Kodi's settings: |barHeight| scales the bars (1 is Kodi's standard),
+// |speed| is how far they move toward a new height per 60 Hz frame, and
+// |turnSpeed| is how many degrees the field turns per frame (0 holds it).
 class SpectrumItem : public QQuickRhiItem {
   Q_OBJECT
   QML_NAMED_ELEMENT(Spectrum)
   Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
   Q_PROPERTY(qreal fullHeight READ fullHeight WRITE setFullHeight NOTIFY fullHeightChanged)
+  Q_PROPERTY(qreal barHeight READ barHeight WRITE setBarHeight NOTIFY barHeightChanged)
+  Q_PROPERTY(qreal speed READ speed WRITE setSpeed NOTIFY speedChanged)
+  Q_PROPERTY(qreal turnSpeed READ turnSpeed WRITE setTurnSpeed NOTIFY turnSpeedChanged)
 
  public:
   explicit SpectrumItem(QQuickItem* parent = nullptr);
@@ -36,6 +43,12 @@ class SpectrumItem : public QQuickRhiItem {
   void setRunning(bool running);
   qreal fullHeight() const { return full_height_; }
   void setFullHeight(qreal height);
+  qreal barHeight() const { return bar_height_; }
+  void setBarHeight(qreal factor);
+  qreal speed() const { return speed_; }
+  void setSpeed(qreal speed);
+  qreal turnSpeed() const { return turn_speed_; }
+  void setTurnSpeed(qreal degrees);
 
   // One bar per band and row, for the renderer: x and z of its corner, its
   // height, and its colour.
@@ -51,6 +64,9 @@ class SpectrumItem : public QQuickRhiItem {
  signals:
   void runningChanged();
   void fullHeightChanged();
+  void barHeightChanged();
+  void speedChanged();
+  void turnSpeedChanged();
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -58,13 +74,16 @@ class SpectrumItem : public QQuickRhiItem {
  private:
   bool running_ = false;
   qreal full_height_ = 0;
+  qreal bar_height_ = 1.0;
+  qreal speed_ = 0.0125;
+  qreal turn_speed_ = 0.5;
   QMetaObject::Connection frame_swapped_;
   AudioTap tap_;
   SpectrumAnalyzer analyzer_{AudioTap::kRate};
   uint64_t cursor_ = 0;
   std::vector<float> samples_;
   QElapsedTimer clock_;
-  // Kodi starts at 45 degrees and turns half a degree per frame.
+  // Kodi starts at 45 degrees.
   float y_angle_ = 45.0f;
 };
 

@@ -15,6 +15,10 @@ Item {
     property var playback
     property bool visualization: false
     property bool infoVisible: false
+    // The visualization's settings (see Spectrum).
+    property real barHeight: 1
+    property real barSpeed: 0.0125
+    property real turnSpeed: 0.5
     readonly property var item: playback ? playback.item : ({})
     readonly property bool loading: playback && (playback.state === Playback.Loading || playback.buffering)
     readonly property string progressText: !playback ? ""
@@ -232,6 +236,9 @@ Item {
         sourceComponent: Spectrum {
             running: root.visible
             fullHeight: root.height
+            barHeight: root.barHeight
+            speed: root.barSpeed
+            turnSpeed: root.turnSpeed
         }
     }
 

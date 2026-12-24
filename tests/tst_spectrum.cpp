@@ -68,6 +68,19 @@ class TestSpectrum : public QObject {
     QCOMPARE(a.target(0, SpectrumAnalyzer::kBands - 1), 0.0f);
   }
 
+  // Kodi's bar height setting scales every height.
+  void heightFactorScalesTheBars() {
+    const std::vector<float> tone = Sine(1000.0f, 0.5f, SpectrumAnalyzer::kFftSize);
+    SpectrumAnalyzer standard(kRate);
+    standard.push(tone.data(), tone.size());
+    SpectrumAnalyzer big(kRate);
+    big.setHeightFactor(2.0f);
+    big.push(tone.data(), tone.size());
+    const int band = BandOf(standard, 1000.0f);
+    QVERIFY(standard.target(0, band) > 0.0f);
+    QVERIFY(std::abs(big.target(0, band) - 2.0f * standard.target(0, band)) < 1e-5f);
+  }
+
   void silenceIsFlat() {
     SpectrumAnalyzer a(kRate);
     const std::vector<float> quiet(SpectrumAnalyzer::kFftSize, 0.0f);

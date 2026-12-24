@@ -78,5 +78,23 @@
       <label>The visualization shows the song's details below it.</label>
       <default>true</default>
     </entry>
+    <entry name="MusicVisualizationBarHeight" type="Double">
+      <label>How tall the visualization's bars grow (Kodi's bar height: 0.5, 1, 2 or 3).</label>
+      <default>1.0</default>
+      <min>0.25</min>
+      <max>4.0</max>
+    </entry>
+    <entry name="MusicVisualizationSpeed" type="Double">
+      <label>How far the bars move toward their new height each 60th of a second (Kodi's speed).</label>
+      <default>0.0125</default>
+      <min>0.001</min>
+      <max>1.0</max>
+    </entry>
+    <entry name="MusicVisualizationRotation" type="Double">
+      <label>Degrees the visualization turns each 60th of a second; 0 holds it still.</label>
+      <default>0.5</default>
+      <min>0.0</min>
+      <max>5.0</max>
+    </entry>
   </group>
 </kcfg>

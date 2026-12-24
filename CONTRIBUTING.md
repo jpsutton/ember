@@ -5,13 +5,15 @@ design, the milestones and their status, and what was learned along the way.
 
 ## Building
 
-Ember needs Qt 6.8 or later (Base, Declarative, WebSockets), KDE Frameworks 6
-(Config, CoreAddons, DBusAddons, WindowSystem), QCoro 6, mpv (libmpv), the
-Wayland client libraries and wayland-protocols. On Arch:
+Ember needs Qt 6.8 or later (Base, Declarative, WebSockets, ShaderTools), KDE
+Frameworks 6 (Config, CoreAddons, DBusAddons, WindowSystem), QCoro 6, mpv
+(libmpv), libpipewire, the Wayland client libraries and wayland-protocols. On
+Arch:
 
 ```sh
 pacman -S --needed cmake ninja extra-cmake-modules qt6-base qt6-declarative qt6-websockets \
-  kconfig kcoreaddons kdbusaddons kwindowsystem qcoro mpv wayland wayland-protocols
+  qt6-shadertools kconfig kcoreaddons kdbusaddons kwindowsystem qcoro mpv libpipewire \
+  wayland wayland-protocols
 cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build
@@ -40,6 +42,8 @@ Environment variables:
 - `EMBER_KEYS=1` logs every key event.
 - `EMBER_MPV_OPTIONS=name=value,name=value` sets extra mpv options, for
   experiments.
+- `QT_LOGGING_RULES="ember.visualizer.debug=true"` logs the music
+  visualization finding mpv's PipeWire stream and linking to it.
 - `QT_LOGGING_RULES="ember.video.stats=true"` logs frame timing every 5
   seconds while video plays: pictures handed to the compositor per second,
   how long drawing and swapping took, and mpv's dropped, late and mistimed
@@ -70,6 +74,12 @@ mpv's cheap scalers.
 - `-DEMBER_BUILD_DEV_TOOLS=ON` also builds `ember-plane-spike`, which plays a
   file through the video plane, and `ember-shot`, which takes screenshots
   through KWin with the video included.
+- `ember-visualizer-spike FILE` (also from `-DEMBER_BUILD_DEV_TOOLS=ON`)
+  plays a file through libmpv with the music visualization in a window.
+  Extra `name=value` arguments are mpv options; `audio-device=pipewire/SINK`
+  plays into a null sink, so nothing is heard. With
+  `EMBER_SPIKE_SHOT=file.png` it saves a picture after five seconds, drawing
+  frames itself when the window gets none from the compositor.
 - `tools/remote-keys.py` presses keys through a virtual input device, the way
   a remote does on couchbox after fire-blaster.
 

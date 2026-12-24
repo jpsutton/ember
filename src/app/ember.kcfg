@@ -70,5 +70,9 @@
       <label>How far Left and Right seek.</label>
       <default>10</default>
     </entry>
+    <entry name="MusicVisualization" type="Bool">
+      <label>Now playing shows Kodi's Spectrum visualization instead of the cover.</label>
+      <default>false</default>
+    </entry>
   </group>
 </kcfg>

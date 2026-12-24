@@ -16,7 +16,9 @@ import Ember.Player
 // Songs show a Now playing screen instead of the picture. The music player
 // (music: true) is made by Main and outlives the page stack: Back leaves the
 // music playing, Up and Down go to the previous and next song, and Menu has
-// the queue, shuffle and repeat.
+// the queue, shuffle, repeat and the visualization. With the visualization
+// on, the song's details show like the panel: for a while after a key, or
+// with Info.
 FocusScope {
     id: page
     objectName: "player"
@@ -238,6 +240,10 @@ FocusScope {
             if (page.music) leaveMusic()
             page.app.openItem(artist, {})
         })
+        add(qsTr("Visualization"), EmberSettings.musicVisualization ? qsTr("On") : qsTr("Off"), () => {
+            EmberSettings.musicVisualization = !EmberSettings.musicVisualization
+            EmberSettings.save()
+        })
         add(qsTr("Audio offset"), audioOffset.label(playback.audioDelay), () => audioOffset.open())
         add(qsTr("Stop"), "", () => playback.stop())
         page.app.menu.open(qsTr("Now playing"), options, (i) => actions[i]())
@@ -328,6 +334,8 @@ FocusScope {
         anchors.fill: parent
         visible: page.audio
         playback: playback
+        visualization: EmberSettings.musicVisualization
+        infoVisible: page.osdVisible
     }
 
     Timer {

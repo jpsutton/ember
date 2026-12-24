@@ -16,27 +16,53 @@ Snowflake::Params Snowflake::ParamsFor(uint32_t seed) {
   std::uniform_real_distribution<float> unit(0.0f, 1.0f);
   const auto between = [&](float low, float high) { return low + (high - low) * unit(random); };
   Params params;
-  params.alpha = between(0.8f, 1.6f);
-  // The kinds of crystal the model gives, by how much vapour is around.
-  const float kind = unit(random);
-  if (kind < 0.25f) {
-    // Needle-armed stars.
-    params.beta = between(0.35f, 0.5f);
-    params.gamma = between(0.0001f, 0.002f);
-  } else if (kind < 0.6f) {
-    // Broad arms with many side branches.
-    params.beta = between(0.7f, 0.86f);
-    params.gamma = between(0.0f, 0.003f);
-  } else if (kind < 0.8f) {
-    // Slender stars.
-    params.beta = between(0.88f, 0.91f);
-    params.gamma = between(0.0f, 0.003f);
-  } else {
-    // Lacy plates, branching at the corners.
-    params.beta = between(0.92f, 0.945f);
-    params.gamma = between(0.0f, 0.002f);
+  // Only the dendritic weather: from fern-like arms (|beta| 0.35) to
+  // slender, finely branched ones (0.6). Above that the model gives combs
+  // and then plain hexagonal plates.
+  params.alpha = between(1.0f, 2.0f);
+  params.beta = between(0.35f, 0.6f);
+  params.gamma = between(0.0002f, 0.003f);
+  // Most flakes start as a small lacy plate and grow arms from its corners
+  // once the weather turns.
+  if (unit(random) < 0.6f) {
+    params.core = between(0.12f, 0.32f);
+    params.core_alpha = 1.0f;
+    params.core_beta = between(0.94f, 0.97f);
+    params.core_gamma = between(0.001f, 0.01f);
   }
   return params;
+}
+
+bool Snowflake::FlakeLike(const Crystal& crystal) {
+  // Mostly open: a hexagon's worth of ice is a plate, not a star.
+  const int e = crystal.extent;
+  int ice = 0, cells = 0;
+  for (int r = -e; r <= e; ++r) {
+    for (int q = -e; q <= e; ++q) {
+      if (Distance(q, r) > e) continue;
+      ++cells;
+      ice += crystal.Ice(q, r);
+    }
+  }
+  if (ice > kMostFill * cells) return false;
+  // And open between the arms, from 40% to 80% of the way out (along the
+  // line midway between two arms, where (k, k) is 2k from the centre).
+  int between = 0, filled = 0;
+  for (int k = 1; 2 * k <= e; ++k) {
+    if (2 * k < 0.4f * e || 2 * k > 0.8f * e) continue;
+    ++between;
+    filled += crystal.Ice(k, k);
+  }
+  return filled <= kMostBetweenArms * between;
+}
+
+Snowflake::Crystal Snowflake::GrowFlake(uint32_t seed, int radius, int max_steps) {
+  Crystal crystal;
+  for (uint32_t attempt = 0; attempt < kAttempts; ++attempt) {
+    crystal = Grow(ParamsFor(seed + attempt * 0x9e3779b9u), radius, max_steps);
+    if (FlakeLike(crystal)) break;
+  }
+  return crystal;
 }
 
 Snowflake::Crystal Snowflake::Grow(const Params& params, int radius, int max_steps) {
@@ -57,13 +83,35 @@ Snowflake::Crystal Snowflake::Grow(const Params& params, int radius, int max_ste
   const int around[6] = {1, -1, n, -n, n - 1, -n + 1};
 
   std::vector<float>& water = crystal.water;
-  water[Index(radius, 0, 0)] = 1.0f;
   std::vector<uint8_t> receptive(water.size(), 0);
   std::vector<float> vapour(water.size(), params.beta);  // the diffusing part
-  const float half_alpha = params.alpha / 2.0f;
   const int stop_at = radius - 2;
+  const int core_until = static_cast<int>(std::lround(params.core * stop_at));
+
+  // The weather now: the core's, then the rest's. A change brings new air:
+  // all the vapour away from the crystal becomes the new |beta|.
+  float alpha = 0, gamma = 0;
+  const auto weather = [&](float a, float b, float g) {
+    alpha = a;
+    gamma = g;
+    for (size_t i = 0; i < water.size(); ++i) {
+      if (water[i] < 1.0f && !receptive[i]) water[i] = vapour[i] = b;
+    }
+  };
+  bool in_core = core_until > 0;
+  if (in_core) {
+    weather(params.core_alpha, params.core_beta, params.core_gamma);
+  } else {
+    weather(params.alpha, params.beta, params.gamma);
+  }
+  water[Index(radius, 0, 0)] = 1.0f;
 
   for (crystal.steps = 0; crystal.steps < max_steps && crystal.extent < stop_at; ++crystal.steps) {
+    if (in_core && crystal.extent >= core_until) {
+      in_core = false;
+      weather(params.alpha, params.beta, params.gamma);
+    }
+    const float half_alpha = alpha / 2.0f;
     // Ice, and the cells touching it, take in vapour; the others pass it on.
     for (int i : inside) {
       bool touches = water[i] >= 1.0f;
@@ -75,7 +123,7 @@ Snowflake::Crystal Snowflake::Grow(const Params& params, int radius, int max_ste
       float sum = 0;
       for (int k = 0; k < 6; ++k) sum += vapour[i + around[k]];
       const float diffused = vapour[i] + half_alpha * (sum / 6.0f - vapour[i]);
-      water[i] = receptive[i] ? water[i] + params.gamma + diffused : diffused;
+      water[i] = receptive[i] ? water[i] + gamma + diffused : diffused;
     }
     // How far the ice reaches: only cells at the frontier can be new ice.
     for (int i : inside) {
@@ -175,7 +223,7 @@ QImage SnowflakeImages::image(uint32_t seed) {
   // Grown outside the lock, so flakes grow side by side; two asking for the
   // same one at once both grow it, which is harmless.
   const QImage image =
-      Snowflake::Render(Snowflake::Grow(Snowflake::ParamsFor(seed), kRadius, kMaxSteps), kSize);
+      Snowflake::Render(Snowflake::GrowFlake(seed, kRadius, kMaxSteps), kSize);
   QMutexLocker lock(&mutex_);
   images_.insert(seed, image);
   return image;

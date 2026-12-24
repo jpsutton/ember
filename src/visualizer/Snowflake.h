@@ -20,13 +20,21 @@ namespace ember {
 // pass vapour on by diffusion. Three numbers shape the crystal: |alpha|
 // (how fast vapour diffuses), |beta| (the vapour around it) and |gamma|
 // (vapour added to the growing edge each step). Small changes give
-// anything from fern-like dendrites to solid plates.
+// anything from fern-like dendrites to solid plates; only the dendrites
+// look like snowflakes, so ParamsFor keeps to those, often after a small
+// plate at the centre, and GrowFlake turns away what still fills in.
 class Snowflake {
  public:
   struct Params {
     float alpha = 1.0f;
     float beta = 0.4f;
     float gamma = 0.001f;
+    // The weather the centre grows in, until the ice reaches |core| of the
+    // way to the edge (0: none).
+    float core = 0.0f;
+    float core_alpha = 1.0f;
+    float core_beta = 0.4f;
+    float core_gamma = 0.001f;
   };
 
   // The grown crystal: each cell's water on a hex grid of |radius| (axial
@@ -43,6 +51,19 @@ class Snowflake {
   // The parameters for |seed|, spread over the range that gives flakes
   // rather than blobs.
   static Params ParamsFor(uint32_t seed);
+
+  // Whether |crystal| looks like a snowflake: at most |kMostFill| of its
+  // hexagon is ice, and at most |kMostBetweenArms| of the line midway
+  // between two arms.
+  static constexpr float kMostFill = 0.45f;
+  static constexpr float kMostBetweenArms = 0.25f;
+  static bool FlakeLike(const Crystal& crystal);
+
+  // The crystal for |seed|: grown from ParamsFor, and if it isn't FlakeLike,
+  // grown again from other parameters (at most kAttempts in all; the last
+  // stands).
+  static constexpr uint32_t kAttempts = 4;
+  static Crystal GrowFlake(uint32_t seed, int radius, int max_steps);
 
   // Grows a crystal until its ice nears the edge of the grid, or for at
   // most |max_steps|.

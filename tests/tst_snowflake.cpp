@@ -37,6 +37,35 @@ class TestSnowflake : public QObject {
     }
   }
 
+  void platesAreNotFlakes() {
+    // Thick air and plenty of vapour at the edge: a solid hexagon.
+    const Snowflake::Crystal plate = Snowflake::Grow({1.0f, 0.99f, 0.01f}, 40, 20000);
+    QVERIFY(!Snowflake::FlakeLike(plate));
+    for (uint32_t seed = 0; seed < 8; ++seed) {
+      QVERIFY2(Snowflake::FlakeLike(Snowflake::GrowFlake(seed, 60, 20000)), qPrintable(QString::number(seed)));
+    }
+  }
+
+  void aPlateCoreGrowsArms() {
+    Snowflake::Params params{1.5f, 0.4f, 0.001f};
+    params.core = 0.3f;
+    params.core_beta = 0.96f;
+    params.core_gamma = 0.005f;
+    const Snowflake::Crystal crystal = Snowflake::Grow(params, 60, 20000);
+    QCOMPARE(crystal.extent, 58);
+    // Mostly ice at the centre, open between the arms further out.
+    int ice = 0, cells = 0;
+    for (int r = -10; r <= 10; ++r) {
+      for (int q = -10; q <= 10; ++q) {
+        if (Snowflake::Distance(q, r) > 10) continue;
+        ++cells;
+        ice += crystal.Ice(q, r);
+      }
+    }
+    QVERIFY2(ice > 0.6 * cells, qPrintable(QStringLiteral("%1 of %2").arg(ice).arg(cells)));
+    QVERIFY(Snowflake::FlakeLike(crystal));
+  }
+
   void renderShowsIceOnClear() {
     const Snowflake::Crystal crystal = Snowflake::Grow(Snowflake::ParamsFor(1), 30, 20000);
     const QImage image = Snowflake::Render(crystal, 64);

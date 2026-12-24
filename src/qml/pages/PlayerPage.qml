@@ -16,7 +16,9 @@ import Ember.Player
 // Songs show a Now playing screen instead of the picture. The music player
 // (music: true) is made by Main and outlives the page stack: Back leaves the
 // music playing, Up and Down go to the previous and next song, and Menu has
-// the queue, shuffle and repeat.
+// the queue, shuffle, repeat and the visualization. OK turns the
+// visualization on and off there (Play/Pause pauses); with it on, Info shows
+// or hides the song's details below it.
 FocusScope {
     id: page
     objectName: "player"
@@ -204,6 +206,49 @@ FocusScope {
         if (page.app.stack.currentItem === page) page.app.stack.pop()
     }
 
+    function toggleVisualization() {
+        EmberSettings.musicVisualization = !EmberSettings.musicVisualization
+        EmberSettings.save()
+    }
+
+    // Kodi's Spectrum settings, less its line and point modes: each a short
+    // list of choices, the current one checked.
+    readonly property var visualizationChoices: [
+        { title: qsTr("Bar height"), key: "musicVisualizationBarHeight", choices: [
+            { title: qsTr("Small"), value: 0.5 }, { title: qsTr("Standard"), value: 1 },
+            { title: qsTr("Big"), value: 2 }, { title: qsTr("Very big"), value: 3 } ] },
+        { title: qsTr("Speed"), key: "musicVisualizationSpeed", choices: [
+            { title: qsTr("Standard"), value: 0.0125 }, { title: qsTr("Fast"), value: 0.025 },
+            { title: qsTr("Faster"), value: 0.05 }, { title: qsTr("Very fast"), value: 0.1 },
+            { title: qsTr("Fastest"), value: 0.2 } ] },
+        { title: qsTr("Rotation"), key: "musicVisualizationRotation", choices: [
+            { title: qsTr("Off"), value: 0 }, { title: qsTr("Slow"), value: 0.25 },
+            { title: qsTr("Standard"), value: 0.5 }, { title: qsTr("Fast"), value: 1 } ] }
+    ]
+
+    // |start| is the setting to highlight, after coming back from one.
+    function visualizationMenu(start) {
+        const settings = visualizationChoices
+        // The choice nearest the saved value, so a hand-edited one still shows.
+        function current(setting) {
+            const value = EmberSettings[setting.key]
+            let best = 0
+            setting.choices.forEach((c, i) => {
+                if (Math.abs(c.value - value) < Math.abs(setting.choices[best].value - value)) best = i
+            })
+            return best
+        }
+        page.app.menu.open(qsTr("Visualization"), settings.map(s => ({ title: s.title, detail: s.choices[current(s)].title })), (i) => {
+            const setting = settings[i]
+            const selected = current(setting)
+            page.app.menu.open(setting.title, setting.choices.map((c, j) => ({ title: c.title, checked: j === selected })), (j) => {
+                EmberSettings[setting.key] = setting.choices[j].value
+                EmberSettings.save()
+                visualizationMenu(i)
+            }, "center", selected)
+        }, undefined, start || 0)
+    }
+
     function repeatLabel(mode) {
         return mode === "RepeatAll" ? qsTr("All") : mode === "RepeatOne" ? qsTr("One") : qsTr("Off")
     }
@@ -238,6 +283,8 @@ FocusScope {
             if (page.music) leaveMusic()
             page.app.openItem(artist, {})
         })
+        add(qsTr("Visualization"), EmberSettings.musicVisualization ? qsTr("On") : qsTr("Off"), toggleVisualization)
+        if (EmberSettings.musicVisualization) add(qsTr("Visualization settings"), "", () => visualizationMenu(0))
         add(qsTr("Audio offset"), audioOffset.label(playback.audioDelay), () => audioOffset.open())
         add(qsTr("Stop"), "", () => playback.stop())
         page.app.menu.open(qsTr("Now playing"), options, (i) => actions[i]())
@@ -328,6 +375,11 @@ FocusScope {
         anchors.fill: parent
         visible: page.audio
         playback: playback
+        visualization: EmberSettings.musicVisualization
+        infoVisible: EmberSettings.musicVisualizationInfo
+        barHeight: EmberSettings.musicVisualizationBarHeight
+        barSpeed: EmberSettings.musicVisualizationSpeed
+        turnSpeed: EmberSettings.musicVisualizationRotation
     }
 
     Timer {
@@ -628,7 +680,8 @@ FocusScope {
             if (playback.state !== Playback.Playing && !page.music) page.close()
             break
         case Qt.Key_Return:
-            if (page.showNext) page.startNext()
+            if (page.audio) page.toggleVisualization()
+            else if (page.showNext) page.startNext()
             else if (page.showSkipIntro) playback.seekTo(playback.introEnd)
             else { playback.togglePause(); page.showOsd() }
             break
@@ -676,7 +729,10 @@ FocusScope {
             page.trackMenu()
             break
         case Qt.Key_Info:
-            if (page.osdVisible) page.osdVisible = false
+            if (page.audio && EmberSettings.musicVisualization) {
+                EmberSettings.musicVisualizationInfo = !EmberSettings.musicVisualizationInfo
+                EmberSettings.save()
+            } else if (page.osdVisible) page.osdVisible = false
             else page.showOsd()
             break
         default:

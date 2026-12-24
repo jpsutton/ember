@@ -27,6 +27,7 @@ qt_add_qml_module(ember_lib
     qml/components/NowPlaying.qml
     qml/components/PopupMenu.qml
     qml/components/SkipReadout.qml
+    qml/components/Snow.qml
     qml/components/StatusIcon.qml
     qml/components/TextEntry.qml
     qml/pages/HomePage.qml
@@ -54,7 +55,19 @@ qt_add_qml_module(ember_lib
     playback/TrackLanguage.h playback/TrackLanguage.cpp
     livetv/GuideLogic.h livetv/GuideLogic.cpp
     livetv/LiveGuide.h livetv/LiveGuide.cpp
+    visualizer/AudioTap.h visualizer/AudioTap.cpp
+    visualizer/SpectrumAnalyzer.h visualizer/SpectrumAnalyzer.cpp
+    visualizer/LoudnessMeter.h visualizer/LoudnessMeter.cpp
+    visualizer/SpectrumItem.h visualizer/SpectrumItem.cpp
+    visualizer/Snowflake.h visualizer/Snowflake.cpp
 )
+
+# GLSL ES 3.00 and GLSL 3.30 at least: the bars are drawn instanced.
+qt_add_shaders(ember_lib "spectrum_shaders"
+  PREFIX "/shaders"
+  BASE visualizer/shaders
+  GLSL "300es,330"
+  FILES visualizer/shaders/spectrum.vert visualizer/shaders/spectrum.frag)
 
 target_compile_definitions(ember_lib PUBLIC EMBER_VERSION="${PROJECT_VERSION}")
 target_compile_options(ember_lib PRIVATE -Wall -Wextra)
@@ -63,12 +76,12 @@ target_include_directories(ember_lib PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/app" "${CMAKE_CURRENT_SOURCE_DIR}/jellyfin" "${CMAKE_CURRENT_SOURCE_DIR}/models"
   "${CMAKE_CURRENT_SOURCE_DIR}/playback" "${CMAKE_CURRENT_SOURCE_DIR}/player"
-  "${CMAKE_CURRENT_SOURCE_DIR}/livetv")
+  "${CMAKE_CURRENT_SOURCE_DIR}/livetv" "${CMAKE_CURRENT_SOURCE_DIR}/visualizer")
 target_link_libraries(ember_lib PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Quick Qt6::Network Qt6::DBus Qt6::WebSockets
+  Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Quick Qt6::Network Qt6::DBus Qt6::WebSockets
   KF6::ConfigCore KF6::ConfigGui KF6::CoreAddons KF6::DBusAddons
   QCoro6::Core QCoro6::Network
-  PkgConfig::MPV
+  PkgConfig::MPV PkgConfig::PIPEWIRE
   ember_player ember_playerplugin)
 
 qt_add_executable(ember main.cpp)

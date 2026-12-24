@@ -103,10 +103,22 @@ pick the library first). OK on a song plays its list from there. Menu on an albu
 or playlist offers Play, Shuffle, and (while music plays) Play next and Add
 to queue. The Now playing screen shows the cover and what comes next:
 
-- OK pauses, Left and Right skip within the song.
+- OK turns the visualization on and off. Play/Pause pauses, and Left and
+  Right skip within the song.
 - Up and Down go to the previous and next song.
-- Menu shows the queue (pick a song to jump to it), shuffle, repeat, and
-  going to the album or the artist.
+- Menu shows the queue (pick a song to jump to it), shuffle, repeat, the
+  visualization, and going to the album or the artist.
+- The visualization (off at first) is Kodi's Spectrum: rows of bars that
+  dance to the music and turn slowly, with the song and its progress below.
+  Info hides or shows the song. While it is on, Menu has Visualization
+  settings: bar height and speed (Kodi's choices) and how fast it turns.
+- For a Christmas song (Christmas, Xmas, Noël, jingle, sleigh and the like
+  in its title or album, or a Christmas or holiday genre) snow falls over
+  the whole screen, with or without the visualization (which turns red and
+  green), harder the louder the music (its A-weighted level over the last
+  3 seconds). The flakes are grown like real ice crystals (Reiter's model):
+  fern-like and finely branched stars, many with a small lacy plate at the
+  centre.
 - Back goes back to browsing with the music still playing. Now playing on
   the home menu, or in a list's view options, returns to it.
 
@@ -129,5 +141,7 @@ Ember comes with couchbox. To build it yourself, see
 ## Licence
 
 GPL-3.0. Ember's video player is adapted from
-[Plezy](https://github.com/edde746/plezy). The fonts come from Kodi's Amber
+[Plezy](https://github.com/edde746/plezy). The music visualization follows
+Kodi's [Spectrum](https://github.com/xbmc/visualization.spectrum) add-on
+(GPL-2.0-or-later, Team Kodi). The fonts come from Kodi's Amber
 skin; their licences are in [fonts/](fonts/).

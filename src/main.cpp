@@ -13,6 +13,7 @@
 #include "app/RemoteKeys.h"
 #include "app/SystemIntegration.h"
 #include "jellyfin/Session.h"
+#include "visualizer/Snowflake.h"
 
 Q_IMPORT_QML_PLUGIN(EmberPlugin)
 Q_IMPORT_QML_PLUGIN(Ember_PlayerPlugin)
@@ -50,6 +51,7 @@ int main(int argc, char* argv[]) {
 
   QQmlApplicationEngine engine;
   engine.setNetworkAccessManagerFactory(&image_network);
+  engine.addImageProvider(QStringLiteral("snowflake"), new ember::SnowflakeImages);
   engine.setInitialProperties({{QStringLiteral("windowed"), qEnvironmentVariableIsSet("EMBER_WINDOWED")}});
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(1); },

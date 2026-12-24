@@ -57,6 +57,7 @@ qt_add_qml_module(ember_lib
     livetv/LiveGuide.h livetv/LiveGuide.cpp
     visualizer/AudioTap.h visualizer/AudioTap.cpp
     visualizer/SpectrumAnalyzer.h visualizer/SpectrumAnalyzer.cpp
+    visualizer/LoudnessMeter.h visualizer/LoudnessMeter.cpp
     visualizer/SpectrumItem.h visualizer/SpectrumItem.cpp
     visualizer/Snowflake.h visualizer/Snowflake.cpp
 )

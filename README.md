@@ -112,9 +112,9 @@ to queue. The Now playing screen shows the cover and what comes next:
   dance to the music and turn slowly, with the song and its progress below.
   Info hides or shows the song. While it is on, Menu has Visualization
   settings: bar height and speed (Kodi's choices) and how fast it turns.
-  For a Christmas song (Christmas, Xmas, Noël, jingle, sleigh and the like
+- For a Christmas song (Christmas, Xmas, Noël, jingle, sleigh and the like
   in its title or album, or a Christmas or holiday genre) snow falls over
-  the whole screen, harder the louder the music (its A-weighted level over
+  the whole screen, with or without the visualization, harder the louder the music (its A-weighted level over
   the last 3 seconds). The flakes are grown like real ice crystals
   (Reiter's model), from needle stars to lacy plates.
 - Back goes back to browsing with the music still playing. Now playing on

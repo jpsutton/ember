@@ -9,7 +9,7 @@ import Ember
 // With |visualization| on, Kodi's Spectrum visualization fills the screen
 // instead, and |infoVisible| makes room below it for a strip with the song
 // and progress. For a Christmas song (by its title, album or genre) snow
-// falls over the whole screen.
+// falls over the whole screen, visualization or not.
 Item {
     id: root
 
@@ -379,15 +379,21 @@ Item {
         }
     }
 
-    // Snow over the whole screen, strip included, for a Christmas song
-    // while the visualization shows. It snows harder the louder the music:
-    // from a light fall at -40 dBFS(A) or below (and never less) to a full
-    // one at -14 and above.
+    // Snow over the whole screen (the visualization's strip included) for a
+    // Christmas song. It snows harder the louder the music: from a light
+    // fall at -40 dBFS(A) or below (and never less) to a full one at -14 and
+    // above. The visualization measures the music while it shows; the cover
+    // screen has a meter of its own.
+    LoudnessMeter {
+        id: meter
+        running: root.visible && root.christmas && !root.visualization
+    }
     Loader {
         anchors.fill: parent
-        active: root.visualization && root.christmas
+        active: root.christmas
         sourceComponent: Snow {
-            readonly property real loudness: scene.item ? scene.item.loudness : -100
+            readonly property real loudness: root.visualization ? (scene.item ? scene.item.loudness : -100)
+                                                                : meter.loudness
             running: root.visible
             level: Math.max(0.15, Math.min(1, (loudness + 40) / 26))
         }

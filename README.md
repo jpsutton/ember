@@ -115,7 +115,8 @@ to queue. The Now playing screen shows the cover and what comes next:
   For a Christmas song (Christmas, Xmas, Noël, jingle, sleigh and the like
   in its title or album, or a Christmas or holiday genre) snow falls over
   the whole screen, harder the louder the music (its A-weighted level over
-  the last 3 seconds).
+  the last 3 seconds). The flakes are grown like real ice crystals
+  (Reiter's model), from needle stars to lacy plates.
 - Back goes back to browsing with the music still playing. Now playing on
   the home menu, or in a list's view options, returns to it.
 

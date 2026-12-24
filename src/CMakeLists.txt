@@ -58,6 +58,7 @@ qt_add_qml_module(ember_lib
     visualizer/AudioTap.h visualizer/AudioTap.cpp
     visualizer/SpectrumAnalyzer.h visualizer/SpectrumAnalyzer.cpp
     visualizer/SpectrumItem.h visualizer/SpectrumItem.cpp
+    visualizer/Snowflake.h visualizer/Snowflake.cpp
 )
 
 # GLSL ES 3.00 and GLSL 3.30 at least: the bars are drawn instanced.

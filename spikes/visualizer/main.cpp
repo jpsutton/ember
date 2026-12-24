@@ -20,6 +20,8 @@
 #include <QTimer>
 #include <QtQml/qqmlextensionplugin.h>
 
+#include "visualizer/Snowflake.h"
+
 Q_IMPORT_QML_PLUGIN(EmberPlugin)
 
 int main(int argc, char* argv[]) {
@@ -46,6 +48,7 @@ int main(int argc, char* argv[]) {
   mpv_command_async(mpv, 0, command);
 
   QQmlApplicationEngine engine;
+  engine.addImageProvider(QStringLiteral("snowflake"), new ember::SnowflakeImages);
   engine.loadData(R"(
     import QtQuick
     import Ember

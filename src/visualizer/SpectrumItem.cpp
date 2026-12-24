@@ -95,13 +95,18 @@ class SpectrumRenderer : public QQuickRhiItemRenderer {
   void synchronize(QQuickRhiItem* item) override {
     auto* spectrum = static_cast<SpectrumItem*>(item);
     spectrum->advance(bars_, y_angle_);
+    // A shorter item than the scene's height sees more of the field across,
+    // so the scene shrinks evenly instead of squashing.
+    const qreal height = spectrum->height();
+    const qreal full = spectrum->fullHeight();
+    x_extent_ = height > 0 && full > height ? static_cast<float>(full / height) : 1.0f;
   }
 
   void render(QRhiCommandBuffer* cb) override {
     // As in Kodi: a frustum of -1..1 at a near plane of 1.5, stretched to
     // the screen, looking down at the field from 20 degrees.
     QMatrix4x4 projection;
-    projection.frustum(-1.0f, 1.0f, -1.0f, 1.0f, 1.5f, 10.0f);
+    projection.frustum(-x_extent_, x_extent_, -1.0f, 1.0f, 1.5f, 10.0f);
     QMatrix4x4 model;
     model.translate(0.0f, -0.5f, -5.0f);
     model.rotate(20.0f, 1.0f, 0.0f, 0.0f);
@@ -135,6 +140,7 @@ class SpectrumRenderer : public QQuickRhiItemRenderer {
   std::unique_ptr<QRhiGraphicsPipeline> pipeline_;
   std::vector<SpectrumItem::Bar> bars_;
   float y_angle_ = 0;
+  float x_extent_ = 1.0f;
 };
 
 }  // namespace
@@ -164,6 +170,13 @@ void SpectrumItem::setRunning(bool running) {
   }
   update();
   emit runningChanged();
+}
+
+void SpectrumItem::setFullHeight(qreal height) {
+  if (height == full_height_) return;
+  full_height_ = height;
+  update();
+  emit fullHeightChanged();
 }
 
 QQuickRhiItemRenderer* SpectrumItem::createRenderer() { return new SpectrumRenderer; }

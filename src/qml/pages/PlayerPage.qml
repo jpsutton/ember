@@ -16,9 +16,9 @@ import Ember.Player
 // Songs show a Now playing screen instead of the picture. The music player
 // (music: true) is made by Main and outlives the page stack: Back leaves the
 // music playing, Up and Down go to the previous and next song, and Menu has
-// the queue, shuffle, repeat and the visualization. With the visualization
-// on, the song's details show like the panel: for a while after a key, or
-// with Info.
+// the queue, shuffle, repeat and the visualization. OK turns the
+// visualization on and off there (Play/Pause pauses); with it on, Info shows
+// or hides the song's details below it.
 FocusScope {
     id: page
     objectName: "player"
@@ -206,6 +206,11 @@ FocusScope {
         if (page.app.stack.currentItem === page) page.app.stack.pop()
     }
 
+    function toggleVisualization() {
+        EmberSettings.musicVisualization = !EmberSettings.musicVisualization
+        EmberSettings.save()
+    }
+
     function repeatLabel(mode) {
         return mode === "RepeatAll" ? qsTr("All") : mode === "RepeatOne" ? qsTr("One") : qsTr("Off")
     }
@@ -240,10 +245,7 @@ FocusScope {
             if (page.music) leaveMusic()
             page.app.openItem(artist, {})
         })
-        add(qsTr("Visualization"), EmberSettings.musicVisualization ? qsTr("On") : qsTr("Off"), () => {
-            EmberSettings.musicVisualization = !EmberSettings.musicVisualization
-            EmberSettings.save()
-        })
+        add(qsTr("Visualization"), EmberSettings.musicVisualization ? qsTr("On") : qsTr("Off"), toggleVisualization)
         add(qsTr("Audio offset"), audioOffset.label(playback.audioDelay), () => audioOffset.open())
         add(qsTr("Stop"), "", () => playback.stop())
         page.app.menu.open(qsTr("Now playing"), options, (i) => actions[i]())
@@ -335,7 +337,7 @@ FocusScope {
         visible: page.audio
         playback: playback
         visualization: EmberSettings.musicVisualization
-        infoVisible: page.osdVisible
+        infoVisible: EmberSettings.musicVisualizationInfo
     }
 
     Timer {
@@ -636,7 +638,8 @@ FocusScope {
             if (playback.state !== Playback.Playing && !page.music) page.close()
             break
         case Qt.Key_Return:
-            if (page.showNext) page.startNext()
+            if (page.audio) page.toggleVisualization()
+            else if (page.showNext) page.startNext()
             else if (page.showSkipIntro) playback.seekTo(playback.introEnd)
             else { playback.togglePause(); page.showOsd() }
             break
@@ -684,7 +687,10 @@ FocusScope {
             page.trackMenu()
             break
         case Qt.Key_Info:
-            if (page.osdVisible) page.osdVisible = false
+            if (page.audio && EmberSettings.musicVisualization) {
+                EmberSettings.musicVisualizationInfo = !EmberSettings.musicVisualizationInfo
+                EmberSettings.save()
+            } else if (page.osdVisible) page.osdVisible = false
             else page.showOsd()
             break
         default:

@@ -103,13 +103,14 @@ pick the library first). OK on a song plays its list from there. Menu on an albu
 or playlist offers Play, Shuffle, and (while music plays) Play next and Add
 to queue. The Now playing screen shows the cover and what comes next:
 
-- OK pauses, Left and Right skip within the song.
+- OK turns the visualization on and off. Play/Pause pauses, and Left and
+  Right skip within the song.
 - Up and Down go to the previous and next song.
 - Menu shows the queue (pick a song to jump to it), shuffle, repeat, the
   visualization, and going to the album or the artist.
 - The visualization (off at first) is Kodi's Spectrum: rows of bars that
-  dance to the music and turn slowly. While it shows, any key brings up the
-  song and its progress for a few seconds, and Info shows or hides them.
+  dance to the music and turn slowly, with the song and its progress below.
+  Info hides or shows the song.
 - Back goes back to browsing with the music still playing. Now playing on
   the home menu, or in a list's view options, returns to it.
 

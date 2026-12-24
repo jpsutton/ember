@@ -74,5 +74,9 @@
       <label>Now playing shows Kodi's Spectrum visualization instead of the cover.</label>
       <default>false</default>
     </entry>
+    <entry name="MusicVisualizationInfo" type="Bool">
+      <label>The visualization shows the song's details below it.</label>
+      <default>true</default>
+    </entry>
   </group>
 </kcfg>

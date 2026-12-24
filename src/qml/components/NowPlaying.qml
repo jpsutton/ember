@@ -7,7 +7,8 @@ import Ember
 // what comes next.
 //
 // With |visualization| on, Kodi's Spectrum visualization fills the screen
-// instead, and |infoVisible| brings up a strip with the song and progress.
+// instead, and |infoVisible| makes room below it for a strip with the song
+// and progress.
 Item {
     id: root
 
@@ -20,6 +21,9 @@ Item {
         : Format.clock(playback.position) + "  /  " + Format.clock(playback.duration)
     readonly property string statusText: !playback ? "" : playback.paused ? "❚❚  " + qsTr("Paused")
                                          : loading ? qsTr("Loading…") : ""
+    // The song's number on its album ("2-5. " past the first disc), as in lists.
+    readonly property string trackPrefix: item.indexNumber === undefined || item.indexNumber === null ? ""
+        : (item.parentIndexNumber > 1 ? item.parentIndexNumber + "-" : "") + item.indexNumber + ". "
 
     // The cover and details.
     Item {
@@ -219,28 +223,32 @@ Item {
         }
     }
 
+    // Above the song's strip while it shows: the same scene, smaller, rather
+    // than covered.
     Loader {
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: parent.height - (root.infoVisible ? info.height : 0)
+        Behavior on height { NumberAnimation { duration: 250; easing.type: Easing.InOutQuad } }
         active: root.visualization
         sourceComponent: Spectrum {
             running: root.visible
+            fullHeight: root.height
         }
     }
 
-    // The song, over the visualization.
+    // The song, below the visualization.
     Rectangle {
+        id: info
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: Theme.px(300)
+        height: Theme.px(260)
         visible: root.visualization
         opacity: root.infoVisible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 0.45; color: "#c0000000" }
-            GradientStop { position: 1.0; color: "#e0000000" }
-        }
+        color: "black"
 
         Rectangle {
             id: thumb
@@ -277,7 +285,7 @@ Item {
 
             Text {
                 width: parent.width
-                text: root.item.name || (root.loading ? qsTr("Loading…") : "")
+                text: root.item.name ? root.trackPrefix + root.item.name : (root.loading ? qsTr("Loading…") : "")
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.px(48)

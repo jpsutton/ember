@@ -21,9 +21,6 @@ Item {
         : Format.clock(playback.position) + "  /  " + Format.clock(playback.duration)
     readonly property string statusText: !playback ? "" : playback.paused ? "❚❚  " + qsTr("Paused")
                                          : loading ? qsTr("Loading…") : ""
-    // The song's number on its album ("2-5. " past the first disc), as in lists.
-    readonly property string trackPrefix: item.indexNumber === undefined || item.indexNumber === null ? ""
-        : (item.parentIndexNumber > 1 ? item.parentIndexNumber + "-" : "") + item.indexNumber + ". "
 
     // The cover and details.
     Item {
@@ -216,7 +213,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.px(40)
-            text: qsTr("OK: pause  ·  Left/Right: skip  ·  Up/Down: previous/next  ·  Menu: queue and options  ·  Back: browse")
+            text: qsTr("OK: visualization  ·  Play/Pause: pause  ·  Left/Right: skip  ·  Up/Down: previous/next  ·  Menu: queue and options  ·  Back: browse")
             font.family: Theme.fontFamily
             font.pixelSize: Theme.smallFont
             color: Theme.faint
@@ -283,14 +280,32 @@ Item {
             anchors.bottom: thumb.bottom
             spacing: Theme.px(8)
 
-            Text {
+            // The title, with the song's place in the queue at the right.
+            Item {
                 width: parent.width
-                text: root.item.name ? root.trackPrefix + root.item.name : (root.loading ? qsTr("Loading…") : "")
-                elide: Text.ElideRight
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.px(48)
-                font.bold: true
-                color: Theme.text
+                height: title.height
+                Text {
+                    id: title
+                    anchors.left: parent.left
+                    anchors.right: queuePosition.visible ? queuePosition.left : parent.right
+                    anchors.rightMargin: queuePosition.visible ? Theme.px(40) : 0
+                    text: root.item.name || (root.loading ? qsTr("Loading…") : "")
+                    elide: Text.ElideRight
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.px(48)
+                    font.bold: true
+                    color: Theme.text
+                }
+                Text {
+                    id: queuePosition
+                    anchors.right: parent.right
+                    anchors.baseline: title.baseline
+                    visible: root.playback && root.playback.queueLength > 1
+                    text: root.playback ? (root.playback.queueIndex + 1) + " / " + root.playback.queueLength : ""
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.px(32)
+                    color: Theme.dim
+                }
             }
             Text {
                 width: parent.width

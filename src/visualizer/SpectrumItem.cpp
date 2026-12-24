@@ -255,6 +255,13 @@ void SpectrumItem::setTurnSpeed(qreal degrees) {
   emit turnSpeedChanged();
 }
 
+void SpectrumItem::setChristmas(bool christmas) {
+  if (christmas == christmas_) return;
+  christmas_ = christmas;
+  update();
+  emit christmasChanged();
+}
+
 void SpectrumItem::setFullHeight(qreal height) {
   if (height == full_height_) return;
   full_height_ = height;
@@ -287,18 +294,28 @@ void SpectrumItem::advance(std::vector<Bar>& bars, float& y_angle) {
 
   // Kodi's layout: bands 0.2 apart from -1.6, the newest row in front; red
   // in front turning blue toward the back, and green toward the high bands.
+  // For Christmas, the bands take turns in holly red and green instead,
+  // deepening toward the back.
   bars.resize(kBars);
   for (int row = 0; row < SpectrumAnalyzer::kRows; ++row) {
     const float blue = row / 15.0f;
     const float red_base = 1.0f - blue;
+    const float depth = 1.0f - 0.3f * blue;
     for (int band = 0; band < SpectrumAnalyzer::kBands; ++band) {
       Bar& bar = bars[row * SpectrumAnalyzer::kBands + band];
       bar.x = -1.6f + band * 0.2f;
       bar.z = -1.6f + (15 - row) * 0.2f;
       bar.height = analyzer_.shown(row, band);
-      bar.r = red_base - band * (red_base / 15.0f);
-      bar.g = band / 15.0f;
-      bar.b = blue;
+      if (christmas_) {
+        const bool red = band % 2 == 0;
+        bar.r = depth * (red ? 1.0f : 0.08f);
+        bar.g = depth * (red ? 0.1f : 0.85f);
+        bar.b = depth * (red ? 0.12f : 0.25f);
+      } else {
+        bar.r = red_base - band * (red_base / 15.0f);
+        bar.g = band / 15.0f;
+        bar.b = blue;
+      }
     }
   }
   y_angle = y_angle_;

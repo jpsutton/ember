@@ -31,6 +31,9 @@ namespace ember {
 // |speed| is how far they move toward a new height per 60 Hz frame, and
 // |turnSpeed| is how many degrees the field turns per frame (0 holds it).
 //
+// |christmas| paints the bars holly red and green in place of Kodi's
+// colours.
+//
 // |loudness| is how loud the music has been over the last 3 seconds:
 // A-weighted, in dB relative to full scale (see SpectrumAnalyzer), updated
 // ten times a second while running.
@@ -42,6 +45,7 @@ class SpectrumItem : public QQuickRhiItem {
   Q_PROPERTY(qreal barHeight READ barHeight WRITE setBarHeight NOTIFY barHeightChanged)
   Q_PROPERTY(qreal speed READ speed WRITE setSpeed NOTIFY speedChanged)
   Q_PROPERTY(qreal turnSpeed READ turnSpeed WRITE setTurnSpeed NOTIFY turnSpeedChanged)
+  Q_PROPERTY(bool christmas READ christmas WRITE setChristmas NOTIFY christmasChanged)
   Q_PROPERTY(qreal loudness READ loudness NOTIFY loudnessChanged)
 
  public:
@@ -57,6 +61,8 @@ class SpectrumItem : public QQuickRhiItem {
   void setSpeed(qreal speed);
   qreal turnSpeed() const { return turn_speed_; }
   void setTurnSpeed(qreal degrees);
+  bool christmas() const { return christmas_; }
+  void setChristmas(bool christmas);
   qreal loudness() const { return loudness_; }
 
   // One bar per band and row, for the renderer: x and z of its corner, its
@@ -76,6 +82,7 @@ class SpectrumItem : public QQuickRhiItem {
   void barHeightChanged();
   void speedChanged();
   void turnSpeedChanged();
+  void christmasChanged();
   void loudnessChanged();
 
  protected:
@@ -87,6 +94,7 @@ class SpectrumItem : public QQuickRhiItem {
   qreal bar_height_ = 1.0;
   qreal speed_ = 0.0125;
   qreal turn_speed_ = 0.5;
+  bool christmas_ = false;
   qreal loudness_ = SpectrumAnalyzer::kSilenceDb;
   // Set on the render thread, read on the GUI thread by the timer.
   std::atomic<float> latest_loudness_{SpectrumAnalyzer::kSilenceDb};

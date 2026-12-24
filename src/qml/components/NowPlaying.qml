@@ -9,7 +9,8 @@ import Ember
 // With |visualization| on, Kodi's Spectrum visualization fills the screen
 // instead, and |infoVisible| makes room below it for a strip with the song
 // and progress. For a Christmas song (by its title, album or genre) snow
-// falls over the whole screen, visualization or not.
+// falls over the whole screen, visualization or not, and the
+// visualization turns red and green.
 Item {
     id: root
 
@@ -249,6 +250,7 @@ Item {
             barHeight: root.barHeight
             speed: root.barSpeed
             turnSpeed: root.turnSpeed
+            christmas: root.christmas
         }
     }
 

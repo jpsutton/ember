@@ -20,9 +20,10 @@ namespace ember {
 // While |running|, it listens to mpv through an AudioTap and redraws every
 // frame; otherwise it holds still and the tap is closed.
 //
-// The scene is laid out for |fullHeight| (Kodi stretches it to the screen);
-// a shorter item shows it smaller, keeping its shape. 0 means the item's own
-// height.
+// The field is framed to fill the item, with room for the tallest bar the
+// bar height allows, whichever way it has turned. It keeps the sideways
+// stretch Kodi gives it on a screen |fullHeight| tall (0: the item's own
+// height), so a shorter item doesn't squash it.
 //
 // Kodi's settings: |barHeight| scales the bars (1 is Kodi's standard),
 // |speed| is how far they move toward a new height per 60 Hz frame, and

@@ -248,7 +248,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: Theme.px(260)
+        height: thumb.height + Theme.px(80)
         visible: root.visualization
         opacity: root.infoVisible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
@@ -259,8 +259,8 @@ Item {
             x: Theme.px(80)
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.px(40)
-            width: Theme.px(180)
-            height: Theme.px(180)
+            width: Theme.px(260)
+            height: Theme.px(260)
             color: Theme.cell
             Text {
                 anchors.centerIn: parent
@@ -274,7 +274,7 @@ Item {
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
-                sourceSize.height: Theme.px(180)
+                sourceSize.height: Theme.px(260)
                 source: root.item.poster || ""
             }
         }
@@ -299,7 +299,7 @@ Item {
                     text: root.item.name || (root.loading ? qsTr("Loading…") : "")
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.px(48)
+                    font.pixelSize: Theme.px(56)
                     font.bold: true
                     color: Theme.text
                 }
@@ -310,7 +310,7 @@ Item {
                     visible: root.playback && root.playback.queueLength > 1
                     text: root.playback ? (root.playback.queueIndex + 1) + " / " + root.playback.queueLength : ""
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.px(32)
+                    font.pixelSize: Theme.px(36)
                     color: Theme.dim
                 }
             }
@@ -320,7 +320,7 @@ Item {
                 text: [root.item.artists || root.item.albumArtist, root.item.album].filter(s => s).join("  ·  ")
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.px(32)
+                font.pixelSize: Theme.px(36)
                 color: Theme.dim
             }
             Item { width: 1; height: Theme.px(6) }

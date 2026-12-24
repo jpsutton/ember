@@ -7,6 +7,8 @@
 #include <QQuickWindow>
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <numbers>
 #include <memory>
 #include <rhi/qrhi.h>
 
@@ -36,6 +38,58 @@ std::vector<float> CubeVertices() {
   quad({1, 0, 0}, {1, 1, 0}, {1, 1, 1}, {1, 0, 1}, 0.5f);   // right
   quad({0, 1, 0}, {0, 1, 1}, {1, 1, 1}, {1, 1, 0}, 1.0f);   // top
   return out;
+}
+
+// Kodi's camera: 5 back and 0.5 below the field, looking down at it from 20
+// degrees, through a near plane at 1.5.
+constexpr float kNear = 1.5f;
+QMatrix4x4 KodiView() {
+  QMatrix4x4 view;
+  view.translate(0.0f, -0.5f, -5.0f);
+  view.rotate(20.0f, 1.0f, 0.0f, 0.0f);
+  return view;
+}
+
+struct Frustum {
+  float left, right, bottom, top;
+};
+
+// Frames the field to fill a |width| x |height| item, seen through Kodi's
+// camera: the near plane window that holds everything the field can show
+// (the circle its farthest corner turns through, from the floor up to the
+// tallest bar |max_height| allows), with a small margin. Only the window
+// moves, so the perspective stays Kodi's; |stretch| is Kodi's sideways
+// stretch of a full screen (its width over its height), kept as is.
+Frustum FitField(float width, float height, float stretch, float max_height) {
+  // The farthest bar corner from the turning axis: (-1.6, -1.6).
+  constexpr float kRadius = 2.27f;
+  constexpr float kMargin = 0.04f;
+  constexpr int kSteps = 64;
+  const QMatrix4x4 view = KodiView();
+  float min_x = std::numeric_limits<float>::max();
+  float max_x = -min_x;
+  float min_y = min_x;
+  float max_y = -min_x;
+  for (int i = 0; i < kSteps; ++i) {
+    const float angle = 2.0f * std::numbers::pi_v<float> * i / kSteps;
+    for (const float y : {0.0f, max_height}) {
+      const QVector3D p = view.map(QVector3D(kRadius * std::cos(angle), y, kRadius * std::sin(angle)));
+      const float x_near = kNear * p.x() / -p.z();
+      const float y_near = kNear * p.y() / -p.z();
+      min_x = std::min(min_x, x_near);
+      max_x = std::max(max_x, x_near);
+      min_y = std::min(min_y, y_near);
+      max_y = std::max(max_y, y_near);
+    }
+  }
+  // Pixels per near-plane unit upward; across, |stretch| times as many.
+  const float scale = std::min(width * (1.0f - 2.0f * kMargin) / ((max_x - min_x) * stretch),
+                               height * (1.0f - 2.0f * kMargin) / (max_y - min_y));
+  const float half_width = width / (2.0f * stretch * scale);
+  const float half_height = height / (2.0f * scale);
+  const float centre_x = (min_x + max_x) / 2.0f;
+  const float centre_y = (min_y + max_y) / 2.0f;
+  return {centre_x - half_width, centre_x + half_width, centre_y - half_height, centre_y + half_height};
 }
 
 QShader LoadShader(const QString& name) {
@@ -96,21 +150,18 @@ class SpectrumRenderer : public QQuickRhiItemRenderer {
   void synchronize(QQuickRhiItem* item) override {
     auto* spectrum = static_cast<SpectrumItem*>(item);
     spectrum->advance(bars_, y_angle_);
-    // A shorter item than the scene's height sees more of the field across,
-    // so the scene shrinks evenly instead of squashing.
-    const qreal height = spectrum->height();
-    const qreal full = spectrum->fullHeight();
-    x_extent_ = height > 0 && full > height ? static_cast<float>(full / height) : 1.0f;
+    const float width = static_cast<float>(spectrum->width());
+    const float height = static_cast<float>(spectrum->height());
+    const float full = spectrum->fullHeight() > 0 ? static_cast<float>(spectrum->fullHeight()) : height;
+    if (width > 0 && height > 0) {
+      frustum_ = FitField(width, height, width / full, static_cast<float>(spectrum->barHeight()));
+    }
   }
 
   void render(QRhiCommandBuffer* cb) override {
-    // As in Kodi: a frustum of -1..1 at a near plane of 1.5, stretched to
-    // the screen, looking down at the field from 20 degrees.
     QMatrix4x4 projection;
-    projection.frustum(-x_extent_, x_extent_, -1.0f, 1.0f, 1.5f, 10.0f);
-    QMatrix4x4 model;
-    model.translate(0.0f, -0.5f, -5.0f);
-    model.rotate(20.0f, 1.0f, 0.0f, 0.0f);
+    projection.frustum(frustum_.left, frustum_.right, frustum_.bottom, frustum_.top, kNear, 10.0f);
+    QMatrix4x4 model = KodiView();
     model.rotate(y_angle_, 0.0f, 1.0f, 0.0f);
     const QMatrix4x4 mvp = rhi_->clipSpaceCorrMatrix() * projection * model;
 
@@ -141,7 +192,8 @@ class SpectrumRenderer : public QQuickRhiItemRenderer {
   std::unique_ptr<QRhiGraphicsPipeline> pipeline_;
   std::vector<SpectrumItem::Bar> bars_;
   float y_angle_ = 0;
-  float x_extent_ = 1.0f;
+  // Kodi's own window until the first frame is framed.
+  Frustum frustum_{-1.0f, 1.0f, -1.0f, 1.0f};
 };
 
 }  // namespace

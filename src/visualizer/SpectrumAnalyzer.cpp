@@ -10,10 +10,20 @@ namespace ember {
 
 SpectrumAnalyzer::SpectrumAnalyzer(int sample_rate) : sample_rate_(sample_rate) {
   window_.resize(kFftSize);
+  float window_square_sum = 0;
   for (int i = 0; i < kFftSize; ++i) {
     window_[i] = 0.5f - 0.5f * std::cos(2.0f * std::numbers::pi_v<float> * i / (kFftSize - 1));
     window_sum_ += window_[i];
+    window_square_sum += window_[i] * window_[i];
   }
+
+  // By Parseval, twice the one-sided bins' power over N times the window's
+  // power is the signal's mean square; a full-scale sine's is 0.5, read as
+  // 0 dBFS.
+  power_scale_ = 2.0f / (kFftSize * window_square_sum) / 0.5f;
+  a_weight_.resize(kFftSize / 2);
+  for (int bin = 1; bin < kFftSize / 2; ++bin) a_weight_[bin] = std::pow(10.0f, AWeightingDb(bin * binHz()) / 10.0f);
+  hop_power_.assign(static_cast<size_t>(std::lround(kLoudnessSeconds * sample_rate / kHop)), 0.0);
 
   // Band edges spaced evenly in octaves, each band at least one bin wide.
   const int last_bin = kFftSize / 2;
@@ -38,6 +48,19 @@ float SpectrumAnalyzer::Height(float amplitude, float factor) {
   // As in Kodi: scale to 16 bits, drop 7 bits, take the log.
   const int level = static_cast<int>(std::min(amplitude, 1.0f) * 32767.0f) >> 7;
   return level > 0 ? std::log(static_cast<float>(level)) * factor / std::log(256.0f) : 0.0f;
+}
+
+float SpectrumAnalyzer::AWeightingDb(float hz) {
+  // IEC 61672-1.
+  const double f2 = static_cast<double>(hz) * hz;
+  const double ra = 12194.0 * 12194.0 * f2 * f2
+                    / ((f2 + 20.6 * 20.6) * std::sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) * (f2 + 12194.0 * 12194.0));
+  return ra > 0 ? static_cast<float>(20.0 * std::log10(ra) + 2.0) : -200.0f;
+}
+
+float SpectrumAnalyzer::loudness() const {
+  const double mean = std::max(hop_power_sum_, 0.0) / static_cast<double>(hop_power_.size());
+  return mean > 0 ? std::max(kSilenceDb, static_cast<float>(10.0 * std::log10(mean))) : kSilenceDb;
 }
 
 void SpectrumAnalyzer::Fft(std::vector<std::complex<float>>& data) {
@@ -89,6 +112,19 @@ void SpectrumAnalyzer::analyse() {
     for (int bin = band_start_[band]; bin < band_start_[band + 1]; ++bin) peak = std::max(peak, std::abs(fft_[bin]));
     target_[0][band] = Height(peak * to_amplitude * band_gain_[band], height_factor_);
   }
+
+  double power = 0;
+  for (int bin = 1; bin < kFftSize / 2; ++bin) power += std::norm(fft_[bin]) * a_weight_[bin];
+  power *= power_scale_;
+  hop_power_sum_ += power - hop_power_[hop_power_pos_];
+  hop_power_[hop_power_pos_] = power;
+  hop_power_pos_ = (hop_power_pos_ + 1) % hop_power_.size();
+  // Sums again now and then, so rounding doesn't build up.
+  if (++hops_since_resum_ >= static_cast<int>(hop_power_.size())) {
+    hops_since_resum_ = 0;
+    hop_power_sum_ = 0;
+    for (double p : hop_power_) hop_power_sum_ += p;
+  }
 }
 
 void SpectrumAnalyzer::ease(float frames) {
@@ -106,6 +142,10 @@ void SpectrumAnalyzer::ease(float frames) {
 void SpectrumAnalyzer::clear() {
   std::fill(recent_.begin(), recent_.end(), 0.0f);
   since_hop_ = 0;
+  std::fill(hop_power_.begin(), hop_power_.end(), 0.0);
+  hop_power_pos_ = 0;
+  hop_power_sum_ = 0;
+  hops_since_resum_ = 0;
   for (auto& row : target_) std::fill(std::begin(row), std::end(row), 0.0f);
   for (auto& row : shown_) std::fill(std::begin(row), std::end(row), 0.0f);
 }

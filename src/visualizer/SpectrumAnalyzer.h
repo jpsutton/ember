@@ -44,6 +44,16 @@ class SpectrumAnalyzer {
 
   void clear();
 
+  // How loud the last kLoudnessSeconds were: the mean A-weighted power over
+  // that time (not the mean of decibels), in dB relative to a full-scale
+  // sine (dBFS). Silence reads kSilenceDb.
+  static constexpr float kLoudnessSeconds = 3.0f;
+  static constexpr float kSilenceDb = -100.0f;
+  float loudness() const;
+
+  // The A-weighting curve's gain at |hz|, in dB (0 at 1 kHz).
+  static float AWeightingDb(float hz);
+
   // Kodi's "bar height": 0.5 small, 1 standard, 2 big, 3 real big.
   void setHeightFactor(float factor) { height_factor_ = factor; }
   // Kodi's "speed": the most a bar moves per frame (0.0125 is its default).
@@ -76,6 +86,15 @@ class SpectrumAnalyzer {
   size_t recent_pos_ = 0;
   int since_hop_ = 0;
   std::vector<std::complex<float>> fft_ = std::vector<std::complex<float>>(kFftSize);
+
+  // Power weights per bin for A-weighting, and the mean-square power of
+  // each recent hop in a ring with its running sum.
+  std::vector<float> a_weight_;
+  float power_scale_ = 0;
+  std::vector<double> hop_power_;
+  size_t hop_power_pos_ = 0;
+  double hop_power_sum_ = 0;
+  int hops_since_resum_ = 0;
 
   float target_[kRows][kBands] = {};
   float shown_[kRows][kBands] = {};

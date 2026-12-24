@@ -236,6 +236,7 @@ Item {
     // Above the song's strip while it shows: the same scene, smaller, rather
     // than covered.
     Loader {
+        id: scene
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -379,10 +380,16 @@ Item {
     }
 
     // Snow over the whole screen, strip included, for a Christmas song
-    // while the visualization shows.
+    // while the visualization shows. It snows harder the louder the music:
+    // from a light fall at -40 dBFS(A) or below (and never less) to a full
+    // one at -14 and above.
     Loader {
         anchors.fill: parent
         active: root.visualization && root.christmas
-        sourceComponent: Snow { running: root.visible }
+        sourceComponent: Snow {
+            readonly property real loudness: scene.item ? scene.item.loudness : -100
+            running: root.visible
+            level: Math.max(0.15, Math.min(1, (loudness + 40) / 26))
+        }
     }
 }

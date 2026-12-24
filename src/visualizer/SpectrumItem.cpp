@@ -200,6 +200,13 @@ class SpectrumRenderer : public QQuickRhiItemRenderer {
 
 SpectrumItem::SpectrumItem(QQuickItem* parent) : QQuickRhiItem(parent) {
   setSampleCount(4);
+  loudness_timer_.setInterval(100);
+  connect(&loudness_timer_, &QTimer::timeout, this, [this]() {
+    const qreal loudness = latest_loudness_.load(std::memory_order_relaxed);
+    if (loudness == loudness_) return;
+    loudness_ = loudness;
+    emit loudnessChanged();
+  });
   // Draws a new frame after each one the window shows, while running.
   connect(this, &QQuickItem::windowChanged, this, [this](QQuickWindow* window) {
     disconnect(frame_swapped_);
@@ -216,10 +223,13 @@ void SpectrumItem::setRunning(bool running) {
   running_ = running;
   if (running) {
     analyzer_.clear();
+    latest_loudness_.store(SpectrumAnalyzer::kSilenceDb, std::memory_order_relaxed);
     tap_.start();
     clock_.start();
+    loudness_timer_.start();
   } else {
     tap_.stop();
+    loudness_timer_.stop();
   }
   update();
   emit runningChanged();
@@ -271,6 +281,7 @@ void SpectrumItem::advance(std::vector<Bar>& bars, float& y_angle) {
     analyzer_.push(samples_.data() + skip, samples_.size() - skip);
     samples_.clear();
     analyzer_.ease(frames);
+    latest_loudness_.store(analyzer_.loudness(), std::memory_order_relaxed);
     y_angle_ = std::fmod(y_angle_ + static_cast<float>(turn_speed_) * frames, 360.0f);
   }
 

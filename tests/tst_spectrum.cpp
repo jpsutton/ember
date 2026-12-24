@@ -121,6 +121,34 @@ class TestSpectrum : public QObject {
     a.clear();
     QCOMPARE(a.shown(0, band), 0.0f);
   }
+
+  void aWeightingMatchesTheStandard() {
+    QVERIFY(std::abs(SpectrumAnalyzer::AWeightingDb(1000.0f)) < 0.05f);
+    QVERIFY(std::abs(SpectrumAnalyzer::AWeightingDb(100.0f) - -19.1f) < 0.1f);
+    QVERIFY(std::abs(SpectrumAnalyzer::AWeightingDb(10000.0f) - -2.5f) < 0.1f);
+  }
+
+  void loudnessAveragesThreeSeconds() {
+    SpectrumAnalyzer a(kRate);
+    QCOMPARE(a.loudness(), SpectrumAnalyzer::kSilenceDb);
+    // Three seconds and one FFT window, so no earlier sound lingers.
+    const int three_seconds = 3 * kRate + SpectrumAnalyzer::kFftSize;
+    // A full-scale 1 kHz sine for three seconds reads 0 dB, one at a tenth
+    // of full scale -20 dB, and a 100 Hz one A-weighting's -19 dB.
+    a.push(Sine(1000.0f, 1.0f, three_seconds).data(), three_seconds);
+    QVERIFY2(std::abs(a.loudness()) < 0.3f, qPrintable(QString::number(a.loudness())));
+    a.push(Sine(1000.0f, 0.1f, three_seconds).data(), three_seconds);
+    QVERIFY2(std::abs(a.loudness() - -20.0f) < 0.3f, qPrintable(QString::number(a.loudness())));
+    a.push(Sine(100.0f, 1.0f, three_seconds).data(), three_seconds);
+    QVERIFY2(std::abs(a.loudness() - -19.1f) < 0.5f, qPrintable(QString::number(a.loudness())));
+    // Half the window silent: half the power, 3 dB down.
+    a.push(Sine(1000.0f, 1.0f, three_seconds).data(), three_seconds);
+    const std::vector<float> silence(3 * kRate / 2);
+    a.push(silence.data(), silence.size());
+    QVERIFY2(std::abs(a.loudness() - -3.0f) < 0.3f, qPrintable(QString::number(a.loudness())));
+    a.clear();
+    QCOMPARE(a.loudness(), SpectrumAnalyzer::kSilenceDb);
+  }
 };
 
 QTEST_GUILESS_MAIN(TestSpectrum)

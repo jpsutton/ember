@@ -4,7 +4,9 @@
 
 #include <QElapsedTimer>
 #include <QQuickRhiItem>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -28,6 +30,10 @@ namespace ember {
 // Kodi's settings: |barHeight| scales the bars (1 is Kodi's standard),
 // |speed| is how far they move toward a new height per 60 Hz frame, and
 // |turnSpeed| is how many degrees the field turns per frame (0 holds it).
+//
+// |loudness| is how loud the music has been over the last 3 seconds:
+// A-weighted, in dB relative to full scale (see SpectrumAnalyzer), updated
+// ten times a second while running.
 class SpectrumItem : public QQuickRhiItem {
   Q_OBJECT
   QML_NAMED_ELEMENT(Spectrum)
@@ -36,6 +42,7 @@ class SpectrumItem : public QQuickRhiItem {
   Q_PROPERTY(qreal barHeight READ barHeight WRITE setBarHeight NOTIFY barHeightChanged)
   Q_PROPERTY(qreal speed READ speed WRITE setSpeed NOTIFY speedChanged)
   Q_PROPERTY(qreal turnSpeed READ turnSpeed WRITE setTurnSpeed NOTIFY turnSpeedChanged)
+  Q_PROPERTY(qreal loudness READ loudness NOTIFY loudnessChanged)
 
  public:
   explicit SpectrumItem(QQuickItem* parent = nullptr);
@@ -50,6 +57,7 @@ class SpectrumItem : public QQuickRhiItem {
   void setSpeed(qreal speed);
   qreal turnSpeed() const { return turn_speed_; }
   void setTurnSpeed(qreal degrees);
+  qreal loudness() const { return loudness_; }
 
   // One bar per band and row, for the renderer: x and z of its corner, its
   // height, and its colour.
@@ -68,6 +76,7 @@ class SpectrumItem : public QQuickRhiItem {
   void barHeightChanged();
   void speedChanged();
   void turnSpeedChanged();
+  void loudnessChanged();
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -78,6 +87,10 @@ class SpectrumItem : public QQuickRhiItem {
   qreal bar_height_ = 1.0;
   qreal speed_ = 0.0125;
   qreal turn_speed_ = 0.5;
+  qreal loudness_ = SpectrumAnalyzer::kSilenceDb;
+  // Set on the render thread, read on the GUI thread by the timer.
+  std::atomic<float> latest_loudness_{SpectrumAnalyzer::kSilenceDb};
+  QTimer loudness_timer_;
   QMetaObject::Connection frame_swapped_;
   AudioTap tap_;
   SpectrumAnalyzer analyzer_{AudioTap::kRate};

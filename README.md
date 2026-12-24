@@ -114,7 +114,7 @@ to queue. The Now playing screen shows the cover and what comes next:
   settings: bar height and speed (Kodi's choices) and how fast it turns.
   For a Christmas song (Christmas, Xmas, Noël, jingle, sleigh and the like
   in its title or album, or a Christmas or holiday genre) snow falls over
-  it.
+  the whole screen.
 - Back goes back to browsing with the music still playing. Now playing on
   the home menu, or in a list's view options, returns to it.
 

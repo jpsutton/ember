@@ -9,7 +9,7 @@ import Ember
 // With |visualization| on, Kodi's Spectrum visualization fills the screen
 // instead, and |infoVisible| makes room below it for a strip with the song
 // and progress. For a Christmas song (by its title, album or genre) snow
-// falls over the visualization.
+// falls over the whole screen.
 Item {
     id: root
 
@@ -236,7 +236,6 @@ Item {
     // Above the song's strip while it shows: the same scene, smaller, rather
     // than covered.
     Loader {
-        id: scene
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -250,13 +249,6 @@ Item {
             speed: root.barSpeed
             turnSpeed: root.turnSpeed
         }
-    }
-
-    // Snow over the visualization for a Christmas song.
-    Loader {
-        anchors.fill: scene
-        active: root.visualization && root.christmas
-        sourceComponent: Snow { running: root.visible }
     }
 
     // The song, below the visualization.
@@ -384,5 +376,13 @@ Item {
                 }
             }
         }
+    }
+
+    // Snow over the whole screen, strip included, for a Christmas song
+    // while the visualization shows.
+    Loader {
+        anchors.fill: parent
+        active: root.visualization && root.christmas
+        sourceComponent: Snow { running: root.visible }
     }
 }

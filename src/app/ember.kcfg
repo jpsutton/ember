@@ -54,6 +54,25 @@
       <label>Streaming limit in Mbit/s; 0 plays the original.</label>
       <default>0</default>
     </entry>
+    <!-- Codecs the server is asked to convert instead of sending as they are.
+         Until set here they follow couchbox's [Video] keys in couchboxrc
+         (picked from the GPU by couchbox-video-profile); off elsewhere. -->
+    <entry name="TranscodeHEVC" type="Bool">
+      <label>Ask the server to convert HEVC (H.265).</label>
+      <default code="true">CouchboxConfig::videoFlag("TranscodeHEVC")</default>
+    </entry>
+    <entry name="TranscodeHEVC10" type="Bool">
+      <label>Ask the server to convert 10-bit HEVC (only matters while TranscodeHEVC is off).</label>
+      <default code="true">CouchboxConfig::videoFlag("TranscodeHEVC10")</default>
+    </entry>
+    <entry name="TranscodeAV1" type="Bool">
+      <label>Ask the server to convert AV1.</label>
+      <default code="true">CouchboxConfig::videoFlag("TranscodeAV1")</default>
+    </entry>
+    <entry name="TranscodeVP9" type="Bool">
+      <label>Ask the server to convert VP9.</label>
+      <default code="true">CouchboxConfig::videoFlag("TranscodeVP9")</default>
+    </entry>
     <entry name="AutoPlayNext" type="Bool">
       <label>Play the next episode automatically.</label>
       <default>true</default>

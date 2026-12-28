@@ -1,5 +1,6 @@
 File=ember.kcfg
 ClassName=EmberSettings
+SourceIncludeFiles="app/SystemIntegration.h"
 NameSpace=ember
 Singleton=true
 Mutators=true

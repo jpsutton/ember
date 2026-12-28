@@ -713,14 +713,16 @@ QCoro::Task<> Playback::playTask(QString item_id, bool from_start, double start_
 }
 
 QJsonObject Playback::deviceProfile() const {
-  const CouchboxConfig couchbox;
+  // Read at each negotiation, so a change on the Settings page applies to
+  // the next thing played.
+  const EmberSettings* settings = EmberSettings::self();
   QStringList video_codecs{QStringLiteral("h264"), QStringLiteral("mpeg4"), QStringLiteral("mpeg2video"), QStringLiteral("vp8")};
-  if (!couchbox.transcodeHevc()) video_codecs << QStringLiteral("hevc");
-  if (!couchbox.transcodeVp9()) video_codecs << QStringLiteral("vp9");
-  if (!couchbox.transcodeAv1()) video_codecs << QStringLiteral("av1");
+  if (!settings->transcodeHEVC()) video_codecs << QStringLiteral("hevc");
+  if (!settings->transcodeVP9()) video_codecs << QStringLiteral("vp9");
+  if (!settings->transcodeAV1()) video_codecs << QStringLiteral("av1");
 
   QJsonArray codec_profiles;
-  if (!couchbox.transcodeHevc() && couchbox.transcodeHevc10()) {
+  if (!settings->transcodeHEVC() && settings->transcodeHEVC10()) {
     codec_profiles.append(QJsonObject{
         {QStringLiteral("Type"), QStringLiteral("Video")},
         {QStringLiteral("Codec"), QStringLiteral("hevc")},

@@ -61,6 +61,26 @@ FocusScope {
           action: () => { EmberSettings.centerBoostDb = cycle([0, 3, 6, 8, 10, 12], EmberSettings.centerBoostDb); EmberSettings.save() } },
         { title: qsTr("Streaming quality"), detail: EmberSettings.maxBitrateMbps === 0 ? qsTr("Original") : EmberSettings.maxBitrateMbps + " Mbit/s",
           action: () => { EmberSettings.maxBitrateMbps = cycle([0, 40, 20, 10, 8, 4, 2], EmberSettings.maxBitrateMbps); EmberSettings.save() } },
+        // For codecs this PC can't decode smoothly: the server converts them
+        // while you watch. On couchbox these start out as couchbox's picks.
+        { title: qsTr("Server converts HEVC (H.265)"),
+          detail: EmberSettings.transcodeHEVC ? qsTr("All") : EmberSettings.transcodeHEVC10 ? qsTr("10-bit only") : qsTr("Off"),
+          action: () => {
+              // Off, then 10-bit only, then all HEVC.
+              if (EmberSettings.transcodeHEVC) {
+                  EmberSettings.transcodeHEVC = false
+                  EmberSettings.transcodeHEVC10 = false
+              } else if (EmberSettings.transcodeHEVC10) {
+                  EmberSettings.transcodeHEVC = true
+              } else {
+                  EmberSettings.transcodeHEVC10 = true
+              }
+              EmberSettings.save()
+          } },
+        { title: qsTr("Server converts AV1"), detail: onOff(EmberSettings.transcodeAV1),
+          action: () => { EmberSettings.transcodeAV1 = !EmberSettings.transcodeAV1; EmberSettings.save() } },
+        { title: qsTr("Server converts VP9"), detail: onOff(EmberSettings.transcodeVP9),
+          action: () => { EmberSettings.transcodeVP9 = !EmberSettings.transcodeVP9; EmberSettings.save() } },
         { title: qsTr("Audio language"), detail: languageName(EmberSettings.audioLanguage),
           action: () => pickLanguage(qsTr("Audio language"), EmberSettings.audioLanguage, (code) => EmberSettings.audioLanguage = code) },
         { title: qsTr("Subtitles"), detail: subtitleModes[EmberSettings.subtitleMode] || EmberSettings.subtitleMode,

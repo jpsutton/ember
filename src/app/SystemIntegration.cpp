@@ -63,13 +63,12 @@ void ScreenInhibitor::setActive(bool active) {
 
 CouchboxConfig::CouchboxConfig(QObject* parent) : QObject(parent) {
   const KConfigGroup video = KSharedConfig::openConfig(QStringLiteral("couchboxrc"))->group(QStringLiteral("Video"));
-  transcode_hevc_ = video.readEntry("TranscodeHEVC", false);
-  transcode_hevc10_ = video.readEntry("TranscodeHEVC10", false);
-  transcode_av1_ = video.readEntry("TranscodeAV1", false);
-  transcode_vp9_ = video.readEntry("TranscodeVP9", false);
   fast_scaling_ = video.readEntry("PlezyScaling", QString()) == QLatin1String("fast");
-  qCInfo(lcSystem, "couchboxrc: transcode hevc=%d hevc10=%d av1=%d vp9=%d, fast scaling=%d", transcode_hevc_,
-         transcode_hevc10_, transcode_av1_, transcode_vp9_, fast_scaling_);
+  qCInfo(lcSystem, "couchboxrc: fast scaling=%d", fast_scaling_);
+}
+
+bool CouchboxConfig::videoFlag(const char* key) {
+  return KSharedConfig::openConfig(QStringLiteral("couchboxrc"))->group(QStringLiteral("Video")).readEntry(key, false);
 }
 
 QVariantMap ViewSettings::load(const QString& key) const {

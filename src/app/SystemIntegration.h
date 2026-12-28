@@ -34,32 +34,25 @@ class ScreenInhibitor : public QObject {
 };
 
 // Settings couchbox keeps for every player, in ~/.config/couchboxrc [Video],
-// set from the GPU's decode capabilities by couchbox-video-profile.
+// set from the GPU's decode capabilities by couchbox-video-profile. Its
+// Transcode* keys only seed Ember's own settings of the same names (the
+// defaults in ember.kcfg); Ember's Settings page changes those in emberrc.
 class CouchboxConfig : public QObject {
   Q_OBJECT
   QML_ELEMENT
   QML_SINGLETON
-  Q_PROPERTY(bool transcodeHevc READ transcodeHevc CONSTANT)
-  Q_PROPERTY(bool transcodeHevc10 READ transcodeHevc10 CONSTANT)
-  Q_PROPERTY(bool transcodeAv1 READ transcodeAv1 CONSTANT)
-  Q_PROPERTY(bool transcodeVp9 READ transcodeVp9 CONSTANT)
   // couchbox's "fast" scaling profile for weak GPUs.
   Q_PROPERTY(bool fastScaling READ fastScaling CONSTANT)
 
  public:
   explicit CouchboxConfig(QObject* parent = nullptr);
 
-  bool transcodeHevc() const { return transcode_hevc_; }
-  bool transcodeHevc10() const { return transcode_hevc10_; }
-  bool transcodeAv1() const { return transcode_av1_; }
-  bool transcodeVp9() const { return transcode_vp9_; }
   bool fastScaling() const { return fast_scaling_; }
 
+  // A true/false key in couchboxrc [Video]; false when it or the file is missing.
+  static bool videoFlag(const char* key);
+
  private:
-  bool transcode_hevc_ = false;
-  bool transcode_hevc10_ = false;
-  bool transcode_av1_ = false;
-  bool transcode_vp9_ = false;
   bool fast_scaling_ = false;
 };
 

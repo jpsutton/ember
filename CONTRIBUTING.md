@@ -55,10 +55,14 @@ Environment variables:
   by its owner. An older single-server file is converted on first start.
 - `~/.cache/ember`: cached artwork.
 
-On couchbox, Ember also reads `~/.config/couchboxrc`. Its `[Video]` keys
-(`TranscodeHEVC`, `TranscodeHEVC10`, `TranscodeAV1`, `TranscodeVP9`) decide
-which codecs the server is asked to convert, and `PlezyScaling=fast` selects
-mpv's cheap scalers.
+Which codecs the server is asked to convert (`TranscodeHEVC`,
+`TranscodeHEVC10`, `TranscodeAV1`, `TranscodeVP9`, all in emberrc's
+`[Playback]`) is set on Ember's Settings page. Until a value is set there,
+Ember takes the key of the same name from `~/.config/couchboxrc` `[Video]`
+on couchbox (couchbox-video-profile picks those from the GPU), and off
+elsewhere. Setting a value back to couchbox's removes it from emberrc, so it
+follows couchboxrc again. couchboxrc's `PlezyScaling=fast` selects mpv's
+cheap scalers.
 
 ## Development
 

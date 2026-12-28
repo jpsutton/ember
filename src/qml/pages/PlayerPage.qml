@@ -47,7 +47,6 @@ FocusScope {
     // The Up Next card was dismissed for this item.
     property bool nextDismissed: false
     property bool introDismissed: false
-    property real nextCountdown: 0
     // Skipping with Left/Right (as Plezy does): each press seeks at once,
     // and a readout at that side of the picture adds up a run of presses in
     // one direction. skipTarget is where the last press went, since the
@@ -99,7 +98,6 @@ FocusScope {
     function startNext() {
         nextDismissed = false
         introDismissed = false
-        nextTimer.stop()
         playback.playNext()
         showOsd()
     }
@@ -348,18 +346,6 @@ FocusScope {
         onTriggered: page.skipTarget = -1
     }
 
-    Timer {
-        id: nextTimer
-        interval: 250
-        repeat: true
-        running: page.showNext && EmberSettings.autoPlayNext
-        onRunningChanged: if (running) page.nextCountdown = EmberSettings.nextUpSeconds
-        onTriggered: {
-            page.nextCountdown -= 0.25
-            if (page.nextCountdown <= 0) page.startNext()
-        }
-    }
-
     // Skips the intro on its own when that's switched on.
     Connections {
         target: playback
@@ -461,7 +447,10 @@ FocusScope {
             spacing: Theme.px(6)
             Text {
                 text: (playback.shuffling ? qsTr("Shuffle") + " · " : "")
-                      + (EmberSettings.autoPlayNext ? qsTr("Up next in %1").arg(Math.ceil(page.nextCountdown)) : qsTr("Up next"))
+                      // With auto-play on, the next episode starts when this one ends.
+                      + (EmberSettings.autoPlayNext
+                         ? qsTr("Up next in %1").arg(Format.clock(Math.max(0, Math.ceil(playback.duration - playback.position))))
+                         : qsTr("Up next"))
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.smallFont
                 font.bold: true

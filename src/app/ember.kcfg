@@ -55,12 +55,8 @@
       <default>0</default>
     </entry>
     <entry name="AutoPlayNext" type="Bool">
-      <label>Play the next episode automatically.</label>
+      <label>Play the next episode automatically when the current one ends.</label>
       <default>true</default>
-    </entry>
-    <entry name="NextUpSeconds" type="Int">
-      <label>Countdown before the next episode starts.</label>
-      <default>10</default>
     </entry>
     <entry name="AutoSkipIntro" type="Bool">
       <label>Skip intros without asking.</label>

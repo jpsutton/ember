@@ -69,8 +69,6 @@ FocusScope {
           action: () => pickLanguage(qsTr("Subtitle language"), EmberSettings.subtitleLanguage, (code) => EmberSettings.subtitleLanguage = code) },
         { title: qsTr("Play the next episode automatically"), detail: onOff(EmberSettings.autoPlayNext),
           action: () => { EmberSettings.autoPlayNext = !EmberSettings.autoPlayNext; EmberSettings.save() } },
-        { title: qsTr("Next episode countdown"), detail: EmberSettings.nextUpSeconds + " s",
-          action: () => { EmberSettings.nextUpSeconds = cycle([5, 10, 15, 20, 30], EmberSettings.nextUpSeconds); EmberSettings.save() } },
         { title: qsTr("Skip intros automatically"), detail: onOff(EmberSettings.autoSkipIntro),
           action: () => { EmberSettings.autoSkipIntro = !EmberSettings.autoSkipIntro; EmberSettings.save() } },
         { title: qsTr("Left and Right seek"), detail: EmberSettings.seekStepSeconds + " s",

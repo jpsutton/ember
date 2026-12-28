@@ -83,7 +83,8 @@ Left on Settings offers Switch server.
 - Menu picks audio and subtitles.
 - Back stops.
 
-When an episode ends, the next one starts after a short countdown.
+Near the end of an episode, a card shows the next one; OK plays it now.
+With auto-play on, the next episode starts once the current one has ended.
 
 **Live TV.** The guide's highlight moves across time with Left and Right
 and between channels with Up and Down; digits jump to a channel number.

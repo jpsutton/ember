@@ -118,8 +118,11 @@ on-screen keyboard.
 ## Settings
 
 Settings is at the bottom of the home menu. It covers text size, the stereo
-mix and dialogue boost, streaming quality, subtitles, playing the next
-episode, skipping intros, and how far Left and Right skip.
+mix and dialogue boost, streaming quality, which video formats the server
+converts (HEVC, 10-bit HEVC, AV1, VP9) for a PC that can't play them
+smoothly, subtitles, playing the next episode, skipping intros, and how far
+Left and Right skip. On couchbox the convert settings start out as
+couchbox picked them for the PC's graphics.
 
 ## Getting it
 
